@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MDM Панель Управления</title>
+    <link rel="stylesheet" href="https://unpkg.com" />
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --primary: #3b82f6;
+            --danger: #ef4444;
+            --success: #22c55e;
+            --warning: #f59e0b;
+            --border: #334155;
+        }
+        * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+        body { margin: 0; background: var(--bg); color: var(--text); }
+        .container { max-width: 1200px; margin: 0 auto; padding: 20px; }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 20px; }
+        h1, h2, h3 { margin-top: 0; }
+        input[type="text"], input[type="email"], input[type="password"], input[type="url"], select {
+            width: 100%; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px;
+            border: 1px solid var(--border); background: var(--bg); color: var(--text);
+        }
+        button {
+            padding: 10px 16px; border: none; border-radius: 8px; cursor: pointer;
+            font-weight: 600; background: var(--primary); color: white; transition: 0.2s;
+        }
+        button:hover { opacity: 0.9; }
+        button.danger { background: var(--danger); }
+        button.success { background: var(--success); }
+        button.warning { background: var(--warning); color: #000; }
+        button.secondary { background: var(--border); }
+        .hidden { display: none !important; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; }
+        .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+        #map { height: 340px; width: 100%; border-radius: 8px; z-index: 1; }
+        .badge { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+        .badge.ok { background: rgba(34, 197, 94, 0.2); color: var(--success); }
+        .app-list { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+        .app-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); }
+        .app-item:last-child { border-bottom: none; }
+        .alert-item { padding: 10px; border-left: 4px solid var(--warning); background: rgba(245, 158, 11, 0.1); margin-bottom: 8px; border-radius: 4px; }
+        .auth-box { max-width: 400px; margin: 80px auto; }
+        .checkbox-row {
+            display: flex; align-items: flex-start; gap: 12px; padding: 10px 0;
+            border-bottom: 1px solid var(--border); cursor: pointer;
+        }
+        .checkbox-row:last-child { border-bottom: none; }
+        .checkbox-row input[type="checkbox"] {
+            width: 20px; height: 20px; margin-top: 2px; accent-color: var(--primary); cursor: pointer;
+        }
+        .cb-title { font-weight: 600; display: block; }
+        .cb-desc { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
+    </style>
+</head>
+<body>
+
+<!-- ЭКРАН АВТОРИЗАЦИИ / РЕГИСТРАЦИИ -->
+<div id="authSection" class="container auth-box">
+    <div class="card">
+        <h2 id="authTitle">Вход в панель управления</h2>
+        <input type="email" id="emailInput" placeholder="Email">
+        <input type="password" id="passwordInput" placeholder="Пароль (минимум 6 символов)">
+        <button id="authSubmitBtn" style="width: 100%; margin-bottom: 10px;">Войти</button>
+        <button id="toggleAuthModeBtn" class="secondary" style="width: 100%;">Нет аккаунта? Подать заявку на регистрацию</button>
+        <p id="authError" style="color: var(--danger); font-size: 14px; margin-bottom: 0;"></p>
+    </div>
+</div>
+
+<!-- ЭКРАН ОЖИДАНИЯ ОДОБРЕНИЯ -->
+<div id="pendingSection" class="container auth-box hidden">
+    <div class="card" style="text-align: center;">
+        <h2>Заявка отправлена</h2>
+        <p style="color: var(--muted);">Ваш аккаунт зарегистрирован, но ожидает подтверждения администратором системы.</p>
+        <button id="logoutPendingBtn" class="secondary">Выйти</button>
+    </div>
+</div>
+
+<!-- ОСНОВНАЯ ПАНЕЛЬ УПРАВЛЕНИЯ -->
+<div id="dashboardSection" class="container hidden">
+    <div class="row card">
+        <div>
+            <h2 style="margin: 0;">Панель контроля устройств</h2>
+            <span id="currentUserEmail" style="color: var(--muted); font-size: 14px;"></span>
+        </div>
+        <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+            <select id="deviceSelector" style="margin: 0; min-width: 240px;"></select>
+            <button id="logoutBtn" class="secondary">Выйти</button>
+        </div>
+    </div>
+
+    <!-- БЛОК АДМИНИСТРАТОРА (Одобрение регистраций) -->
+    <div id="adminPanelCard" class="card hidden">
+        <h3>Заявки на регистрацию (Администрирование)</h3>
+        <div id="pendingUsersList"></div>
+    </div>
+
+    <div id="noDevicesMsg" class="card hidden">
+        <p>Нет привязанных устройств. Установите Android-агент с правами Device Owner на телефон.</p>
+    </div>
+
+    <div id="deviceWorkspace" class="hidden">
+        <!-- ИНФОРМАЦИЯ ОБ УСТРОЙСТВЕ -->
+        <div class="card">
+            <div class="row">
+                <div>
+                    <h3 id="devTitle" style="margin-bottom: 4px;">Устройство</h3>
+                    <span style="color: var(--muted); font-size: 14px;">
+                        IMEI / ID: <b id="devImei">-</b> | Модель: <span id="devModel">-</span> | Версия агента: <span id="devVersion">-</span>
+                    </span>
+                </div>
+                <div style="text-align: right;">
+                    <span id="devBattery" class="badge ok">Батарея: --%</span>
+                    <div id="devLastSeen" style="color: var(--muted); font-size: 12px; margin-top: 4px;">Последний сигнал: -</div>
+                </div>
+            </div>
+            <div class="row" style="margin-bottom: 0; margin-top: 12px;">
+                <input type="text" id="renameDeviceInput" placeholder="Новое имя устройства (например: Телефон сына)" style="margin: 0; max-width: 350px;">
+                <button id="renameDeviceBtn" class="secondary">Переименовать</button>
+            </div>
+        </div>
+
+        <div class="grid">
+            <!-- КАРТА И БЛОКИРОВКА ЭКРАНА -->
+            <div>
+                <div class="card">
+                    <div class="row">
+                        <h3>Местоположение (GPS)</h3>
+                        <button id="requestGpsBtn" class="secondary">Обновить сейчас</button>
+                    </div>
+                    <div id="map"></div>
+                    <p id="gpsCoordsText" style="color: var(--muted); font-size: 13px; margin-bottom: 0; margin-top: 8px;">Координаты не получены</p>
+                </div>
+
+                <div class="card">
+                    <h3>Блокировка экрана (Киоск)</h3>
+                    <input type="text" id="lockMessageInput" placeholder="Текст сообщения на экране блокировки">
+                    <div class="row" style="margin-bottom: 0;">
+                        <button id="saveLockMsgBtn" class="secondary">Сохранить текст</button>
+                        <button id="toggleLockBtn" class="danger">Заблокировать экран</button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ИНДИВИДУАЛЬНЫЕ ЧЕКБОКСЫ ПОЛИТИК -->
+            <div class="card">
+                <div class="row">
+                    <h3 style="margin: 0;">Правила для этого устройства</h3>
+                    <button id="applyStrictProfileBtn" class="secondary" style="font-size: 12px; padding: 6px 10px;">Строгий профиль</button>
+                </div>
+
+                <!-- Установка ПО с таймером -->
+                <div style="padding: 10px 0; border-bottom: 1px solid var(--border);">
+                    <label class="checkbox-row" style="padding: 0; border: none;">
+                        <input type="checkbox" id="cbBlockInstall">
+                        <div>
+                            <span class="cb-title">Запретить установку приложений</span>
+                            <span id="installStatusText" class="cb-desc">Статус: Запрещено</span>
+                        </div>
+                    </label>
+                    <div style="margin-left: 32px; margin-top: 8px;">
+                        <button id="allowInstall15Btn" class="warning" style="padding: 6px 12px; font-size: 12px;">Разрешить установку на 15 минут</button>
+                    </div>
+                </div>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbDisallowUninstall">
+                    <div>
+                        <span class="cb-title">Запретить удаление приложений</span>
+                        <span class="cb-desc">Нельзя удалять установленные на телефон программы</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbAccountsLocked">
+                    <div>
+                        <span class="cb-title">Запретить сторонние аккаунты</span>
+                        <span class="cb-desc">Блокировка добавления и удаления Google-аккаунтов</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbForceLocation">
+                    <div>
+                        <span class="cb-title">Запретить выключение геопозиции</span>
+                        <span class="cb-desc">Принудительно держать GPS включённым</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbAutoHideGames">
+                    <div>
+                        <span class="cb-title">Автоматически скрывать игры и видео</span>
+                        <span class="cb-desc">Скрытие YouTube, соцсетей и всех установленных игр</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbDisallowSafeBoot">
+                    <div>
+                        <span class="cb-title">Запретить безопасный режим (Safe Mode)</span>
+                        <span class="cb-desc">Защита от загрузки системы в обход контроля</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbDisallowFactoryReset">
+                    <div>
+                        <span class="cb-title">Запретить сброс настроек из меню</span>
+                        <span class="cb-desc">Блокирует кнопку сброса в настройках (Recovery по кнопкам остаётся доступным)</span>
+                    </div>
+                </label>
+
+                <label class="checkbox-row">
+                    <input type="checkbox" id="cbAdbEnabled">
+                    <div>
+                        <span class="cb-title">Разрешить отладку по USB (ADB)</span>
+                        <span class="cb-desc">Включайте только на время подключения телефона к компьютеру</span>
+                    </div>
+                </label>
+            </div>
+        </div>
+
+        <div class="grid">
+            <!-- УПРАВЛЕНИЕ ПРИЛОЖЕНИЯМИ -->
+            <div class="card">
+                <div class="row">
+                    <h3>Приложения на устройстве</h3>
+                    <button id="syncAppsBtn" class="secondary">Обновить список</button>
+                </div>
+                <input type="text" id="appSearchInput" placeholder="Поиск программы по названию или пакету...">
+                <div id="appsListContainer" class="app-list">
+                    <div style="color: var(--muted); padding: 10px;">Список пуст. Нажмите «Обновить список».</div>
+                </div>
+            </div>
+
+            <!-- ОПОВЕЩЕНИЯ И ОБНОВЛЕНИЕ APK -->
+            <div>
+                <div class="card">
+                    <div class="row">
+                        <h3>Журнал установки новых ПО</h3>
+                        <button id="clearAlertsBtn" class="secondary">Очистить</button>
+                    </div>
+                    <div id="alertsContainer" style="max-height: 220px; overflow-y: auto;">
+                        <div style="color: var(--muted);">Новых оповещений нет</div>
+                    </div>
+                </div>
+
+                <div class="card">
+                    <h3>Удалённое обновление агента (APK)</h3>
+                    <p style="font-size: 13px; color: var(--muted);">Вставьте прямую ссылку на новый файл <code>.apk</code>. Телефон скачает и установит его в фоне без подтверждения.</p>
+                    <input type="url" id="apkUrlInput" placeholder="https://example.com">
+                    <button id="pushApkUpdateBtn" class="success" style="width: 100%;">Отправить обновление на телефон</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+
+<script>
+    // =========================================================================
+    // ВСТАВЬТЕ ВАШУ КОНФИГУРАЦИЮ FIREBASE НИЖЕ:
+    // =========================================================================
+    const firebaseConfig = {
+        apiKey: "ВАШ_API_KEY",
+        authDomain: "ВАШ_PROJECT_firebaseapp.com",
+        databaseURL: "https://ВАШ_PROJECT_firebaseio.com",
+        projectId: "ВАШ_PROJECT_ID",
+        storageBucket: "ВАШ_PROJECT_appspot.com",
+        messagingSenderId: "ВАШ_SENDER_ID",
+        appId: "ВАШ_APP_ID"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const auth = firebase.auth();
+    const db = firebase.database();
+
+    let isRegisterMode = false;
+    let currentDeviceImei = null;
+    let devicesData = {};
+    let map = null;
+    let marker = null;
+
+    // --- АВТОРИЗАЦИЯ И МОДЕРАЦИЯ ---
+    const authSection = document.getElementById('authSection');
+    const pendingSection = document.getElementById('pendingSection');
+    const dashboardSection = document.getElementById('dashboardSection');
+    const authError = document.getElementById('authError');
+
+    document.getElementById('toggleAuthModeBtn').onclick = () => {
+        isRegisterMode = !isRegisterMode;
+        document.getElementById('authTitle').innerText = isRegisterMode ? 'Заявка на регистрацию' : 'Вход в панель управления';
+        document.getElementById('authSubmitBtn').innerText = isRegisterMode ? 'Отправить заявку' : 'Войти';
+        document.getElementById('toggleAuthModeBtn').innerText = isRegisterMode ? 'Уже есть аккаунт? Войти' : 'Нет аккаунта? Подать заявку на регистрацию';
+        authError.innerText = '';
+    };
+
+    document.getElementById('authSubmitBtn').onclick = async () => {
+        const email = document.getElementById('emailInput').value.trim();
+        const pass = document.getElementById('passwordInput').value;
+        authError.innerText = '';
+        try {
+            if (isRegisterMode) {
+                const cred = await auth.createUserWithEmailAndPassword(email, pass);
+                await db.ref(`users/${cred.user.uid}`).set({
+                    email: email,
+                    approved: false,
+                    role: 'pending',
+                    createdAt: Date.now()
+                });
+            } else {
+                await auth.signInWithEmailAndPassword(email, pass);
+            }
+        } catch (e) {
+            authError.innerText = e.message;
+        }
+    };
+
+    document.getElementById('logoutBtn').onclick = () => auth.signOut();
+    document.getElementById('logoutPendingBtn').onclick = () => auth.signOut();
+
+    auth.onAuthStateChanged(user => {
+        if (!user) {
+            authSection.classList.remove('hidden');
+            pendingSection.classList.add('hidden');
+            dashboardSection.classList.add('hidden');
+            return;
+        }
+
+        db.ref(`users/${user.uid}`).on('value', snap => {
+            const profile = snap.val();
+            if (!profile || profile.approved !== true) {
+                authSection.classList.add('hidden');
+                pendingSection.classList.remove('hidden');
+                dashboardSection.classList.add('hidden');
+            } else {
+                authSection.classList.add('hidden');
+                pendingSection.classList.add('hidden');
+                dashboardSection.classList.remove('hidden');
+                document.getElementById('currentUserEmail').innerText = `${user.email} (${profile.role})`;
+
+                if (profile.role === 'admin') loadPendingUsers();
+                initDashboard();
+            }
+        });
+    });
+
+    function loadPendingUsers() {
+        db.ref('users').on('value', snap => {
+            const users = snap.val() || {};
+            const container = document.getElementById('pendingUsersList');
+            container.innerHTML = '';
+            let hasPending = false;
+
+            Object.entries(users).forEach(([uid, u]) => {
+                if (!u.approved) {
+                    hasPending = true;
+                    const div = document.createElement('div');
+                    div.className = 'row';
+                    div.innerHTML = `
+                        <span><b>${u.email}</b> (ожидает доступа)</span>
+                        <div>
+                            <button class="success" onclick="approveUser('${uid}')">Одобрить</button>
+                            <button class="danger" onclick="rejectUser('${uid}')">Отклонить</button>
+                        </div>
+                    `;
+                    container.appendChild(div);
+                }
+            });
+            document.getElementById('adminPanelCard').classList.toggle('hidden', !hasPending);
+        });
+    }
+
+    window.approveUser = (uid) => db.ref(`users/${uid}`).update({ approved: true, role: 'parent' });
+    window.rejectUser = (uid) => db.ref(`users/${uid}`).remove();
+
+    // --- КАРТА И УСТРОЙСТВА ---
+    function initMap() {
+        if (map) return;
+        map = L.map('map').setView([53.3479, 83.7798], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(map);
+        marker = L.marker([53.3479, 83.7798]).addTo(map);
+    }
+
+    function initDashboard() {
+        initMap();
+        const selector = document.getElementById('deviceSelector');
+
+        db.ref('devices').on('value', snap => {
+            devicesData = snap.val() || {};
+            const imeis = Object.keys(devicesData);
+
+            if (imeis.length === 0) {
+                document.getElementById('noDevicesMsg').classList.remove('hidden');
+                document.getElementById('deviceWorkspace').classList.add('hidden');
+                return;
+            }
+
+            document.getElementById('noDevicesMsg').classList.add('hidden');
+            document.getElementById('deviceWorkspace').classList.remove('hidden');
+
+            if (!currentDeviceImei || !devicesData[currentDeviceImei]) {
+                currentDeviceImei = imeis[0];
+            }
+
+            selector.innerHTML = imeis.map(imei => {
+                const name = devicesData[imei].info?.name || imei;
+                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>${name} (${imei})</option>`;
+            }).join('');
+
+            renderCurrentDevice();
+        });
+
+        selector.onchange = (e) => {
+            currentDeviceImei = e.target.value;
+            renderCurrentDevice();
+        };
+    }
+
+    function renderCurrentDevice() {
+        const dev = devicesData[currentDeviceImei];
+        if (!dev) return;
+
+        const info = dev.info || {};
+        const policies = dev.policies || {};
+        const loc = dev.location || {};
+
+        document.getElementById('devTitle').innerText = info.name || 'Без названия';
+        document.getElementById('devImei').innerText = currentDeviceImei;
+        document.getElementById('devModel').innerText = info.model || '-';
+        document.getElementById('devVersion').innerText = info.appVersion || '-';
+        document.getElementById('devBattery').innerText = `Батарея: ${info.battery ?? '--'}%`;
+        document.getElementById('devLastSeen').innerText = info.lastSeen
+            ? `Последний сигнал: ${new Date(info.lastSeen).toLocaleString()}`
+            : 'Сигналов ещё не было';
+
+        if (loc.lat && loc.lng) {
+            const pos = [loc.lat, loc.lng];
+            marker.setLatLng(pos);
+            map.setView(pos, 15);
+            document.getElementById('gpsCoordsText').innerText =
+                `Широта: ${loc.lat.toFixed(5)}, Долгота: ${loc.lng.toFixed(5)} (${new Date(loc.timestamp).toLocaleTimeString()})`;
+            setTimeout(() => map.invalidateSize(), 200);
+        }
+
+        // Блокировка экрана
+        const lockMsgInput = document.getElementById('lockMessageInput');
+        if (document.activeElement !== lockMsgInput) {
+            lockMsgInput.value = policies.lockMessage || 'УСТРОЙСТВО ЗАБЛОКИРОВАНО. Обратитесь к администратору.';
+        }
+        const lockBtn = document.getElementById('toggleLockBtn');
+        if (policies.locked) {
+            lockBtn.innerText = 'РАЗБЛОКИРОВАТЬ ЭКРАН';
+            lockBtn.className = 'success';
+        } else {
+            lockBtn.innerText = 'Заблокировать экран';
+            lockBtn.className = 'danger';
+        }
+
+        // Установка ПО и чекбоксы политик
+        const now = Date.now();
+        const allowedUntil = policies.installAllowedUntil || 0;
+        const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
+        document.getElementById('cbBlockInstall').checked = isInstallBlocked;
+
+        const installText = document.getElementById('installStatusText');
+        if (allowedUntil === -1) {
+            installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
+            installText.style.color = 'var(--warning)';
+        } else if (allowedUntil > now) {
+            const mins = Math.ceil((allowedUntil - now) / 60000);
+            installText.innerText = `Статус: РАЗРЕШЕНО ещё ${mins} мин.`;
+            installText.style.color = 'var(--warning)';
+        } else {
+            installText.innerText = 'Статус: ЗАПРЕЩЕНО';
+            installText.style.color = 'var(--success)';
+        }
+
+        document.getElementById('cbDisallowUninstall').checked = policies.disallowUninstallApps !== false;
+        document.getElementById('cbAccountsLocked').checked = policies.accountsLocked !== false;
+        document.getElementById('cbForceLocation').checked = policies.forceLocation !== false;
+        document.getElementById('cbAutoHideGames').checked = policies.autoHideGames !== false;
+        document.getElementById('cbDisallowSafeBoot').checked = policies.disallowSafeBoot !== false;
+        document.getElementById('cbDisallowFactoryReset').checked = policies.disallowFactoryReset === true;
+        document.getElementById('cbAdbEnabled').checked = policies.adbEnabled === true;
+
+        renderAppsList(dev.apps || {});
+        renderAlerts(dev.alerts || {});
+    }
+
+    // --- ОБРАБОТЧИКИ ЧЕКБОКСОВ И КНОПОК ---
+    function setPolicy(key, value) {
+        if (!currentDeviceImei) return;
+        db.ref(`devices/${currentDeviceImei}/policies/${key}`).set(value);
+    }
+
+    document.getElementById('cbBlockInstall').onchange = (e) => {
+        setPolicy('installAllowedUntil', e.target.checked ? 0 : -1);
+    };
+    document.getElementById('allowInstall15Btn').onclick = () => {
+        setPolicy('installAllowedUntil', Date.now() + 15 * 60 * 1000);
+    };
+
+    document.getElementById('cbDisallowUninstall').onchange = (e) => setPolicy('disallowUninstallApps', e.target.checked);
+    document.getElementById('cbAccountsLocked').onchange = (e) => setPolicy('accountsLocked', e.target.checked);
+    document.getElementById('cbForceLocation').onchange = (e) => setPolicy('forceLocation', e.target.checked);
+    document.getElementById('cbAutoHideGames').onchange = (e) => setPolicy('autoHideGames', e.target.checked);
+    document.getElementById('cbDisallowSafeBoot').onchange = (e) => setPolicy('disallowSafeBoot', e.target.checked);
+    document.getElementById('cbDisallowFactoryReset').onchange = (e) => setPolicy('disallowFactoryReset', e.target.checked);
+    document.getElementById('cbAdbEnabled').onchange = (e) => setPolicy('adbEnabled', e.target.checked);
+
+    document.getElementById('applyStrictProfileBtn').onclick = () => {
+        if (!currentDeviceImei) return;
+        db.ref(`devices/${currentDeviceImei}/policies`).update({
+            installAllowedUntil: 0,
+            disallowUninstallApps: true,
+            accountsLocked: true,
+            forceLocation: true,
+            autoHideGames: true,
+            disallowSafeBoot: true,
+            disallowFactoryReset: true,
+            adbEnabled: false
+        });
+    };
+
+    document.getElementById('renameDeviceBtn').onclick = () => {
+        const name = document.getElementById('renameDeviceInput').value.trim();
+        if (name && currentDeviceImei) {
+            db.ref(`devices/${currentDeviceImei}/info/name`).set(name);
+            document.getElementById('renameDeviceInput').value = '';
+        }
+    };
+
+    document.getElementById('requestGpsBtn').onclick = () => {
+        db.ref(`devices/${currentDeviceImei}/commands/requestLocationNow`).set(true);
+        alert('Запрос на обновление координат отправлен!');
+    };
+
+    document.getElementById('saveLockMsgBtn').onclick = () => {
+        const msg = document.getElementById('lockMessageInput').value.trim();
+        if (msg) setPolicy('lockMessage', msg);
+    };
+
+    document.getElementById('toggleLockBtn').onclick = () => {
+        const current = devicesData[currentDeviceImei]?.policies?.locked === true;
+        setPolicy('locked', !current);
+    };
+
+    document.getElementById('syncAppsBtn').onclick = () => {
+        db.ref(`devices/${currentDeviceImei}/commands/syncAppsNow`).set(true);
+        alert('Запрос списка приложений отправлен на телефон.');
+    };
+
+    document.getElementById('pushApkUpdateBtn').onclick = () => {
+        const url = document.getElementById('apkUrlInput').value.trim();
+        if (!url.startsWith('http')) {
+            alert('Введите корректную http/https ссылку на APK!');
+            return;
+        }
+        db.ref(`devices/${currentDeviceImei}/commands/updateApkUrl`).set(url);
+        alert('Команда на скачивание и установку APK отправлена!');
+    };
+
+    document.getElementById('clearAlertsBtn').onclick = () => {
+        db.ref(`devices/${currentDeviceImei}/alerts`).remove();
+    };
+
+    // --- СПИСОК ПРИЛОЖЕНИЙ И ОПОВЕЩЕНИЯ ---
+    document.getElementById('appSearchInput').oninput = () => {
+        if (currentDeviceImei) renderAppsList(devicesData[currentDeviceImei]?.apps || {});
+    };
+
+    function renderAppsList(apps) {
+        const query = document.getElementById('appSearchInput').value.toLowerCase();
+        const container = document.getElementById('appsListContainer');
+        const entries = Object.entries(apps).filter(([key, app]) =>
+            (app.label || '').toLowerCase().includes(query) || (app.package || '').toLowerCase().includes(query)
+        );
+
+        if (entries.length === 0) {
+            container.innerHTML = '<div style="color: var(--muted); padding: 10px;">Приложения не найдены.</div>';
+            return;
+        }
+
+        container.innerHTML = entries.map(([key, app]) => `
+            <div class="app-item">
+                <div>
+                    <div><b>${app.label || app.package}</b></div>
+                    <div style="font-size: 11px; color: var(--muted);">${app.package}</div>
+                </div>
+                <button class="${app.hidden ? 'danger' : 'secondary'}" onclick="toggleAppHidden('${key}', ${!app.hidden})">
+                    ${app.hidden ? 'Заблокировано (Вкл)' : 'Заблокировать'}
+                </button>
+            </div>
+        `).join('');
+    }
+
+    window.toggleAppHidden = (appKey, hide) => {
+        db.ref(`devices/${currentDeviceImei}/apps/${appKey}/hidden`).set(hide);
+    };
+
+    function renderAlerts(alerts) {
+        const container = document.getElementById('alertsContainer');
+        const list = Object.entries(alerts).reverse();
+        if (list.length === 0) {
+            container.innerHTML = '<div style="color: var(--muted);">Новых оповещений нет</div>';
+            return;
+        }
+        container.innerHTML = list.map(([id, a]) => {
+            const safeKey = (a.package || '').replace(/\./g, '_');
+            return `
+                <div class="alert-item">
+                    <div class="row" style="margin: 0;">
+                        <div>
+                            <b>Установлено: ${a.appName || a.package}</b>
+                            <div style="font-size: 12px; color: var(--muted);">${new Date(a.timestamp).toLocaleString()}</div>
+                        </div>
+                        <button class="danger" style="padding: 6px 10px; font-size: 12px;" onclick="toggleAppHidden('${safeKey}', true)">
+                            Заблокировать ПО
+                        </button>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+</script>
+</body>
+</html>

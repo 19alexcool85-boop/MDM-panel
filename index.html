@@ -343,40 +343,62 @@ document.getElementById('resetPassBtn').onclick = () => {
         .catch(err => { authError.style.color = '#ef4444'; authError.innerText = err.message; });
 };
 
+    let currentUserRole = 'viewer';
+
     auth.onAuthStateChanged(user => {
         if (!user) {
-            authSection.classList.remove('hidden');
-            pendingSection.classList.add('hidden');
-            dashboardSection.classList.add('hidden');
+            authSection?.classList.remove('hidden');
+            pendingSection?.classList.add('hidden');
+            dashboardSection?.classList.add('hidden');
             return;
         }
 
         db.ref(`users/${user.uid}`).on('value', snap => {
             const profile = snap.val();
             if (!profile || profile.approved !== true) {
-                authSection.classList.add('hidden');
-                pendingSection.classList.remove('hidden');
-                dashboardSection.classList.add('hidden');
+                authSection?.classList.add('hidden');
+                pendingSection?.classList.remove('hidden');
+                dashboardSection?.classList.add('hidden');
             } else {
-                authSection.classList.add('hidden');
-                pendingSection.classList.add('hidden');
-                dashboardSection.classList.remove('hidden');
+                authSection?.classList.add('hidden');
+                pendingSection?.classList.add('hidden');
+                dashboardSection?.classList.remove('hidden');
                 document.getElementById('currentUserEmail').innerText = `${user.email} (${profile.role})`;
 
-                if (profile.role === 'admin') loadPendingUsers();
+                currentUserRole = profile.role || 'viewer';
+                const isAdmin = currentUserRole === 'admin';
+                const isViewer = currentUserRole === 'viewer';
+
+                document.getElementById('deleteDeviceBtn')?.classList.toggle('hidden', !isAdmin);
+                document.querySelectorAll('.control-only').forEach(el => {
+                    el.classList.toggle('hidden', isViewer);
+                });
+
+                if (isAdmin) loadPendingUsers();
                 initDashboard();
             }
         });
     });
 
-        function loadPendingUsers() {
+    document.getElementById('deleteDeviceBtn').onclick = () => {
+        if (!currentDeviceImei || currentUserRole !== 'admin') return;
+        const name = devicesData[currentDeviceImei]?.info?.name || currentDeviceImei;
+        if (confirm(`Точно удалить устройство "${name}" (${currentDeviceImei}) из базы?`)) {
+            db.ref(`devices/${currentDeviceImei}`).remove();
+            currentDeviceImei = null;
+        }
+    };
+
+    function loadPendingUsers() {
         const myUid = auth.currentUser?.uid;
-        document.getElementById('adminPanelCard').classList.remove('hidden');
+        document.getElementById('adminPanelCard')?.classList.remove('hidden');
 
         db.ref('users').on('value', snap => {
             const users = snap.val() || {};
             const pendingContainer = document.getElementById('pendingUsersList');
             const activeContainer = document.getElementById('activeUsersList');
+            if (!pendingContainer || !activeContainer) return;
+
             pendingContainer.innerHTML = '';
             activeContainer.innerHTML = '';
             let hasPending = false;
@@ -422,7 +444,7 @@ document.getElementById('resetPassBtn').onclick = () => {
                 }
             });
 
-            document.getElementById('pendingUsersSection').classList.toggle('hidden', !hasPending);
+            document.getElementById('pendingUsersSection')?.classList.toggle('hidden', !hasPending);
         });
     }
 
@@ -438,10 +460,6 @@ document.getElementById('resetPassBtn').onclick = () => {
             db.ref(`users/${uid}`).remove();
         }
     };
-
-
-    window.approveUser = (uid) => db.ref(`users/${uid}`).update({ approved: true, role: 'parent' });
-    window.rejectUser = (uid) => db.ref(`users/${uid}`).remove();
 
     // --- КАРТА И УСТРОЙСТВА ---
        function initMap() {

@@ -443,14 +443,15 @@ document.getElementById('resetPassBtn').onclick = () => {
                         </div>
                         <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
                             <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
-                                <input type="checkbox" ${u.role === 'admin' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'admin')"> Админ
-                            </label>
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
-                                <input type="checkbox" ${u.role === 'parent' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'parent')"> Оператор
-                            </label>
-                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
-                                <input type="checkbox" ${u.role === 'viewer' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'viewer')"> Наблюдатель
-                            </label>
+    <input type="checkbox" ${u.role === 'admin' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onclick="if(!this.checked){this.checked=true;return;} changeUserRole('${uid}', 'admin')"> Админ
+</label>
+<label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+    <input type="checkbox" ${u.role === 'parent' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onclick="if(!this.checked){this.checked=true;return;} changeUserRole('${uid}', 'parent')"> Оператор
+</label>
+<label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+    <input type="checkbox" ${u.role === 'viewer' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onclick="if(!this.checked){this.checked=true;return;} changeUserRole('${uid}', 'viewer')"> Наблюдатель
+</label>
+
                             ${!isSelf ? `<button class="danger" style="padding:4px 8px; font-size:11px;" onclick="revokeUser('${uid}', '${u.email}')">Закрыть доступ</button>` : ''}
                         </div>
                     `;

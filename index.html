@@ -95,15 +95,19 @@
         </div>
     </div>
 
-    <!-- БЛОК АДМИНИСТРАТОРА (Одобрение регистраций) -->
+       <!-- БЛОК АДМИНИСТРАТОРА (Управление пользователями и ролями) -->
     <div id="adminPanelCard" class="card hidden">
-        <h3>Заявки на регистрацию (Администрирование)</h3>
-        <div id="pendingUsersList"></div>
+        <h3>Управление пользователями и правами доступа</h3>
+        <div id="pendingUsersSection" class="hidden" style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+            <h4 style="margin: 0 0 10px 0; color: var(--warning);">Новые заявки на регистрацию:</h4>
+            <div id="pendingUsersList"></div>
+        </div>
+        <div>
+            <h4 style="margin: 0 0 10px 0; color: var(--muted);">Пользователи с доступом к панели:</h4>
+            <div id="activeUsersList"></div>
+        </div>
     </div>
 
-    <div id="noDevicesMsg" class="card hidden">
-        <p>Нет привязанных устройств. Установите Android-агент с правами Device Owner на телефон.</p>
-    </div>
 
     <div id="deviceWorkspace" class="hidden">
         <!-- ИНФОРМАЦИЯ ОБ УСТРОЙСТВЕ -->
@@ -361,11 +365,16 @@ document.getElementById('resetPassBtn').onclick = () => {
         });
     });
 
-    function loadPendingUsers() {
+        function loadPendingUsers() {
+        const myUid = auth.currentUser?.uid;
+        document.getElementById('adminPanelCard').classList.remove('hidden');
+
         db.ref('users').on('value', snap => {
             const users = snap.val() || {};
-            const container = document.getElementById('pendingUsersList');
-            container.innerHTML = '';
+            const pendingContainer = document.getElementById('pendingUsersList');
+            const activeContainer = document.getElementById('activeUsersList');
+            pendingContainer.innerHTML = '';
+            activeContainer.innerHTML = '';
             let hasPending = false;
 
             Object.entries(users).forEach(([uid, u]) => {
@@ -374,18 +383,58 @@ document.getElementById('resetPassBtn').onclick = () => {
                     const div = document.createElement('div');
                     div.className = 'row';
                     div.innerHTML = `
-                        <span><b>${u.email}</b> (ожидает доступа)</span>
-                        <div>
-                            <button class="success" onclick="approveUser('${uid}')">Одобрить</button>
-                            <button class="danger" onclick="rejectUser('${uid}')">Отклонить</button>
+                        <span><b>${u.email}</b> <span class="badge" style="background:rgba(245,158,11,0.2);color:var(--warning);">Ожидает</span></span>
+                        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                            <button class="success" style="padding:6px 10px; font-size:12px;" onclick="approveUser('${uid}', 'parent')">Оператор</button>
+                            <button class="secondary" style="padding:6px 10px; font-size:12px;" onclick="approveUser('${uid}', 'viewer')">Наблюдатель</button>
+                            <button class="danger" style="padding:6px 10px; font-size:12px;" onclick="rejectUser('${uid}')">Отклонить</button>
                         </div>
                     `;
-                    container.appendChild(div);
+                    pendingContainer.appendChild(div);
+                } else {
+                    const isSelf = uid === myUid;
+                    const div = document.createElement('div');
+                    div.className = 'row';
+                    div.style.borderBottom = '1px solid var(--border)';
+                    div.style.paddingBottom = '8px';
+                    div.innerHTML = `
+                        <div>
+                            <b>${u.email}</b> ${isSelf ? '<span style="color:var(--muted);font-size:12px;">(Вы)</span>' : ''}
+                        </div>
+                        <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+                                <input type="checkbox" ${u.role === 'admin' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'admin')"> Админ
+                            </label>
+                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+                                <input type="checkbox" ${u.role === 'parent' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'parent')"> Оператор
+                            </label>
+                            <label style="display:flex; align-items:center; gap:5px; cursor:pointer; font-size:13px;">
+                                <input type="checkbox" ${u.role === 'viewer' ? 'checked' : ''} ${isSelf ? 'disabled' : ''} onchange="changeUserRole('${uid}', 'viewer')"> Наблюдатель
+                            </label>
+                            ${!isSelf ? `<button class="danger" style="padding:4px 8px; font-size:11px;" onclick="revokeUser('${uid}', '${u.email}')">Закрыть доступ</button>` : ''}
+                        </div>
+                    `;
+                    activeContainer.appendChild(div);
                 }
             });
-            document.getElementById('adminPanelCard').classList.toggle('hidden', !hasPending);
+
+            document.getElementById('pendingUsersSection').classList.toggle('hidden', !hasPending);
         });
     }
+
+    window.approveUser = (uid, role) => db.ref(`users/${uid}`).update({ approved: true, role: role });
+    window.changeUserRole = (uid, role) => db.ref(`users/${uid}/role`).set(role);
+    window.revokeUser = (uid, email) => {
+        if (confirm(`Закрыть доступ к панели для ${email}?`)) {
+            db.ref(`users/${uid}`).update({ approved: false, role: 'pending' });
+        }
+    };
+    window.rejectUser = (uid) => {
+        if (confirm('Удалить заявку пользователя?')) {
+            db.ref(`users/${uid}`).remove();
+        }
+    };
+
 
     window.approveUser = (uid) => db.ref(`users/${uid}`).update({ approved: true, role: 'parent' });
     window.rejectUser = (uid) => db.ref(`users/${uid}`).remove();

@@ -97,16 +97,17 @@
 
        <!-- БЛОК АДМИНИСТРАТОРА (Управление пользователями и ролями) -->
     <div id="adminPanelCard" class="card hidden">
-        <h3>Управление пользователями и правами доступа</h3>
-        <div id="pendingUsersSection" class="hidden" style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
-            <h4 style="margin: 0 0 10px 0; color: var(--warning);">Новые заявки на регистрацию:</h4>
-            <div id="pendingUsersList"></div>
-        </div>
-        <div>
-            <h4 style="margin: 0 0 10px 0; color: var(--muted);">Пользователи с доступом к панели:</h4>
-            <div id="activeUsersList"></div>
-        </div>
+    <h3>Управление пользователями и правами доступа</h3>
+    <div id="pendingUsersSection" class="hidden" style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
+        <h4 style="margin: 0 0 10px 0; color: var(--warning);">Новые заявки на регистрацию:</h4>
+        <div id="pendingUsersList"></div>
     </div>
+    <div>
+        <h4 style="margin: 0 0 10px 0; color: var(--muted);">Пользователи с доступом к панели:</h4>
+        <div id="activeUsersList"></div>
+    </div>
+</div>
+
 
 
     <div id="deviceWorkspace" class="hidden">
@@ -127,6 +128,7 @@
             <div class="row" style="margin-bottom: 0; margin-top: 12px;">
                 <input type="text" id="renameDeviceInput" placeholder="Новое имя устройства (например: Телефон сына)" style="margin: 0; max-width: 350px;">
                 <button id="renameDeviceBtn" class="secondary">Переименовать</button>
+                <button id="deleteDeviceBtn" class="danger hidden">Удалить устройство</button>
             </div>
         </div>
 

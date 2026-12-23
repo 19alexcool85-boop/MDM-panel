@@ -68,6 +68,7 @@
         <input type="password" id="passwordInput" placeholder="Пароль (минимум 6 символов)">
         <button id="authSubmitBtn" style="width: 100%; margin-bottom: 10px;">Войти</button>
         <button id="toggleAuthModeBtn" class="secondary" style="width: 100%;">Нет аккаунта? Подать заявку на регистрацию</button>
+        <button id="resetPassBtn" class="secondary" style="width: 100%; margin-top: 8px;">Забыли пароль?</button>
         <p id="authError" style="color: var(--danger); font-size: 14px; margin-bottom: 0;"></p>
     </div>
 </div>
@@ -326,6 +327,13 @@
 
     document.getElementById('logoutBtn').onclick = () => auth.signOut();
     document.getElementById('logoutPendingBtn').onclick = () => auth.signOut();
+document.getElementById('resetPassBtn').onclick = () => {
+    const mail = document.getElementById('emailInput').value.trim();
+    if (!mail) { authError.innerText = 'Сначала укажите Email выше'; return; }
+    auth.sendPasswordResetEmail(mail)
+        .then(() => { authError.style.color = '#22c55e'; authError.innerText = 'Ссылка для смены пароля отправлена на почту'; })
+        .catch(err => { authError.style.color = '#ef4444'; authError.innerText = err.message; });
+};
 
     auth.onAuthStateChanged(user => {
         if (!user) {

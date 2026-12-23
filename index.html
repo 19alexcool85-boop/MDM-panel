@@ -343,13 +343,14 @@ document.getElementById('resetPassBtn').onclick = () => {
         .catch(err => { authError.style.color = '#ef4444'; authError.innerText = err.message; });
 };
 
-    let currentUserRole = 'viewer';
+        let dashboardInitialized = false;
 
     auth.onAuthStateChanged(user => {
         if (!user) {
             authSection?.classList.remove('hidden');
             pendingSection?.classList.add('hidden');
             dashboardSection?.classList.add('hidden');
+            dashboardInitialized = false;
             return;
         }
 
@@ -369,16 +370,29 @@ document.getElementById('resetPassBtn').onclick = () => {
                 const isAdmin = currentUserRole === 'admin';
                 const isViewer = currentUserRole === 'viewer';
 
+                // 1. Показываем или ПРЯЧЕМ блок администратора при смене роли
+                if (isAdmin) {
+                    loadPendingUsers();
+                } else {
+                    document.getElementById('adminPanelCard')?.classList.add('hidden');
+                }
+
+                // 2. Показываем или прячем кнопку удаления и все блоки управления
                 document.getElementById('deleteDeviceBtn')?.classList.toggle('hidden', !isAdmin);
                 document.querySelectorAll('.control-only').forEach(el => {
                     el.classList.toggle('hidden', isViewer);
                 });
 
-                if (isAdmin) loadPendingUsers();
-                initDashboard();
+                if (!dashboardInitialized) {
+                    dashboardInitialized = true;
+                    initDashboard();
+                } else {
+                    renderCurrentDevice();
+                }
             }
         });
     });
+
 
     document.getElementById('deleteDeviceBtn').onclick = () => {
         if (!currentDeviceImei || currentUserRole !== 'admin') return;

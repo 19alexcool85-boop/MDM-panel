@@ -391,14 +391,16 @@ document.getElementById('resetPassBtn').onclick = () => {
     window.rejectUser = (uid) => db.ref(`users/${uid}`).remove();
 
     // --- КАРТА И УСТРОЙСТВА ---
-    function initMap() {
+       function initMap() {
         if (map) return;
         map = L.map('map').setView([53.3479, 83.7798], 13);
+        map.attributionControl.setPrefix('<b>AvtoOpt Барнаул</b>');
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
         marker = L.marker([53.3479, 83.7798]).addTo(map);
     }
+
 
     function initDashboard() {
         initMap();

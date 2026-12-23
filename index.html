@@ -482,13 +482,13 @@ document.getElementById('resetPassBtn').onclick = () => {
             const imeis = Object.keys(devicesData);
 
             if (imeis.length === 0) {
-                document.getElementById('noDevicesMsg').classList.remove('hidden');
-                document.getElementById('deviceWorkspace').classList.add('hidden');
+                document.getElementById('noDevicesMsg')?.classList.remove('hidden');
+                document.getElementById('deviceWorkspace')?.classList.add('hidden');
                 return;
             }
 
-            document.getElementById('noDevicesMsg').classList.add('hidden');
-            document.getElementById('deviceWorkspace').classList.remove('hidden');
+            document.getElementById('noDevicesMsg')?.classList.add('hidden');
+            document.getElementById('deviceWorkspace')?.classList.remove('hidden');
 
             if (!currentDeviceImei || !devicesData[currentDeviceImei]) {
                 currentDeviceImei = imeis[0];

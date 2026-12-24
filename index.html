@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AVTOOPT — Панель управления</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com" />
     <style>
         :root {
             --bg: #0f172a;
@@ -60,8 +60,6 @@
             font-size: 11px;
             font-weight: 500;
             border-radius: 6px;
-            position: relative;
-            transition: transform 0.14s ease-out, color 0.2s, border-color 0.2s, background 0.2s;
             user-select: none;
         }
         button.danger-subtle:hover {
@@ -69,6 +67,15 @@
             border-color: rgba(239, 68, 68, 0.5);
             background: rgba(239, 68, 68, 0.08);
             opacity: 1;
+        }
+        button.danger-subtle.panicking {
+            position: fixed !important;
+            z-index: 99999 !important;
+            background: rgba(15, 23, 42, 0.95) !important;
+            border: 1px solid var(--danger) !important;
+            color: #fca5a5 !important;
+            box-shadow: 0 8px 24px rgba(239, 68, 68, 0.35);
+            transition: left 0.12s cubic-bezier(0.22, 1, 0.36, 1), top 0.12s cubic-bezier(0.22, 1, 0.36, 1) !important;
         }
         .hidden { display: none !important; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
@@ -196,7 +203,7 @@
                         <option value="retail">Группа: Розница</option>
                     </select>
                 </div>
-                <div style="position: relative; padding: 6px;">
+                <div id="deleteBtnSlot" style="min-width: 135px; min-height: 28px; display: flex; justify-content: flex-end; align-items: center;">
                     <button id="deleteDeviceBtn" class="danger-subtle hidden">Удалить устройство</button>
                 </div>
             </div>
@@ -334,16 +341,16 @@
     </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://unpkg.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
 
 <script>
     const firebaseConfig = {
         apiKey: "AIzaSyBZEWV3hXiCZ7TL9ukU9wFhafRdnbixpj4",
         authDomain: "firebaseapp.com",
-               databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+        databaseURL: "https://firebaseio.com",
         projectId: "avtoopt-5f274",
         storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
@@ -368,9 +375,9 @@
     let map = null;
     let marker = null;
 
-    // Переменные для убегающей кнопки удаления
     let deleteEvadeStartTime = 0;
     let deleteEvadeTimer = null;
+    let lastJumpTimestamp = 0;
 
     const authSection = document.getElementById('authSection');
     const pendingSection = document.getElementById('pendingSection');
@@ -545,7 +552,6 @@
     window.rejectUser = (uid) => {
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
-
     // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК И ПОДСВЕТКА КНОПОК ---
     function updateButtonsHighlight() {
         const isAdmin = currentUserRole === 'admin';
@@ -580,6 +586,7 @@
     }
 
     document.getElementById('filterAllBtn').onclick = () => {
+        resetDeleteButtonEvade();
         adminGroupFilter = 'all';
         currentViewMode = 'all_list';
         refreshDevicesView();
@@ -598,6 +605,7 @@
     };
 
     document.getElementById('toggleUsersBtn').onclick = () => {
+        resetDeleteButtonEvade();
         currentViewMode = 'users';
         refreshDevicesView();
     };
@@ -649,7 +657,6 @@
             refreshDevicesView();
         });
 
-        // Слушаем корзину удалённых устройств и очищаем записи старше 10 дней
         db.ref('deleted_devices').on('value', snap => {
             const rawDeleted = snap.val() || {};
             const now = Date.now();
@@ -687,7 +694,6 @@
         const noDevicesMsg = document.getElementById('noDevicesMsg');
         const deviceWorkspace = document.getElementById('deviceWorkspace');
 
-        // Скрываем выпадающий список на вкладках "Пользователи" и "Список всех устройств"
         selector?.classList.toggle('hidden', currentViewMode !== 'device');
 
         const imeis = getAllowedDeviceImeis();
@@ -748,7 +754,6 @@
         const dev = devicesData[currentDeviceImei];
         if (!dev) return;
 
-        // Сбрасываем убегающую кнопку при переключении устройства
         resetDeleteButtonEvade();
 
         const info = dev.info || {};
@@ -851,50 +856,98 @@
         renderAlerts(dev.alerts || {});
     }
 
-    // --- ЛОГИКА УБЕГАЮЩЕЙ КНОПКИ УДАЛЕНИЯ (5 СЕКУНД) ---
+    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ПО ВСЕМУ ЭКРАНУ 5 СЕКУНД) ---
     function resetDeleteButtonEvade() {
         deleteEvadeStartTime = 0;
+        lastJumpTimestamp = 0;
         if (deleteEvadeTimer) {
             clearInterval(deleteEvadeTimer);
             deleteEvadeTimer = null;
         }
         const btn = document.getElementById('deleteDeviceBtn');
         if (btn) {
-            btn.style.transform = 'translate(0px, 0px)';
+            btn.classList.remove('panicking');
+            btn.style.left = '';
+            btn.style.top = '';
             btn.innerText = 'Удалить устройство';
         }
     }
 
+    function jumpDeleteButtonAway(mouseX, mouseY) {
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (!btn || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+
+        const now = Date.now();
+        if (deleteEvadeStartTime === 0) {
+            deleteEvadeStartTime = now;
+            const rect = btn.getBoundingClientRect();
+            btn.classList.add('panicking');
+            btn.style.left = `${rect.left}px`;
+            btn.style.top = `${rect.top}px`;
+
+            deleteEvadeTimer = setInterval(() => {
+                const left = Math.ceil((5000 - (Date.now() - deleteEvadeStartTime)) / 1000);
+                if (left <= 0) {
+                    clearInterval(deleteEvadeTimer);
+                    deleteEvadeTimer = null;
+                    btn.classList.remove('panicking');
+                    btn.style.left = '';
+                    btn.style.top = '';
+                    btn.innerText = 'Удалить устройство';
+                } else {
+                    btn.innerText = `🏃 Убегаю (${left}с)...`;
+                }
+            }, 150);
+        }
+
+        if ((now - deleteEvadeStartTime) >= 5000) return;
+        if (now - lastJumpTimestamp < 90) return;
+        lastJumpTimestamp = now;
+
+        const btnW = btn.offsetWidth || 150;
+        const btnH = btn.offsetHeight || 32;
+        const pad = 24;
+        const maxX = Math.max(pad + 10, window.innerWidth - btnW - pad);
+        const maxY = Math.max(pad + 10, window.innerHeight - btnH - pad);
+
+        let nextX = pad + Math.random() * (maxX - pad);
+        let nextY = pad + Math.random() * (maxY - pad);
+        for (let i = 0; i < 12; i++) {
+            const candX = pad + Math.random() * (maxX - pad);
+            const candY = pad + Math.random() * (maxY - pad);
+            const dist = Math.hypot(candX + btnW / 2 - mouseX, candY + btnH / 2 - mouseY);
+            if (dist > 220) {
+                nextX = candX;
+                nextY = candY;
+                break;
+            }
+        }
+
+        btn.style.left = `${Math.round(nextX)}px`;
+        btn.style.top = `${Math.round(nextY)}px`;
+    }
+
     const delBtn = document.getElementById('deleteDeviceBtn');
     if (delBtn) {
-        delBtn.onmouseenter = () => {
-            if (currentUserRole !== 'admin') return;
-            const now = Date.now();
-            if (deleteEvadeStartTime === 0) {
-                deleteEvadeStartTime = now;
-                deleteEvadeTimer = setInterval(() => {
-                    const left = Math.ceil((5000 - (Date.now() - deleteEvadeStartTime)) / 1000);
-                    if (left <= 0) {
-                        clearInterval(deleteEvadeTimer);
-                        deleteEvadeTimer = null;
-                        delBtn.style.transform = 'translate(0px, 0px)';
-                        delBtn.innerText = 'Удалить устройство';
-                    } else {
-                        delBtn.innerText = `Удалить (${left}с)...`;
-                    }
-                }, 200);
-            }
-
-            if ((now - deleteEvadeStartTime) < 5000) {
-                const offsetX = (Math.random() > 0.5 ? -1 : 1) * (60 + Math.floor(Math.random() * 90));
-                const offsetY = (Math.random() > 0.5 ? -1 : 1) * (12 + Math.floor(Math.random() * 18));
-                delBtn.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
-            } else {
-                delBtn.style.transform = 'translate(0px, 0px)';
-                delBtn.innerText = 'Удалить устройство';
-            }
-        };
+        delBtn.addEventListener('mouseenter', (e) => {
+            jumpDeleteButtonAway(e.clientX, e.clientY);
+        });
     }
+
+    document.addEventListener('mousemove', (e) => {
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (!btn || btn.classList.contains('hidden') || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+        if (deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) return;
+
+        const rect = btn.getBoundingClientRect();
+        const centerX = rect.left + rect.width / 2;
+        const centerY = rect.top + rect.height / 2;
+        const distance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
+
+        if (distance < 130) {
+            jumpDeleteButtonAway(e.clientX, e.clientY);
+        }
+    });
 
     // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ ---
     function renderAllDevicesList() {
@@ -983,8 +1036,7 @@
         const devSnapshot = devicesData[imei];
         if (!devSnapshot) return;
 
-        // Если на кнопке в карточке ещё не истекли 5 секунд — блокируем клик
-        if (imei === currentDeviceImei && deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) < 5000) {
+        if (imei === currentDeviceImei && (deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000)) {
             return;
         }
 
@@ -1003,7 +1055,6 @@
         }
 
         try {
-            // Сохраняем полную копию данных устройства в корзину на 10 дней
             await db.ref(`deleted_devices/${imei}`).set({
                 deletedAt: Date.now(),
                 deletedBy: auth.currentUser?.email || 'admin',

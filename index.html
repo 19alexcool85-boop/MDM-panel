@@ -375,9 +375,7 @@
     let map = null;
     let marker = null;
 
-    let deleteEvadeStartTime = 0;
-    let deleteEvadeTimer = null;
-    let lastJumpTimestamp = 0;
+    const evadeStates = new WeakMap();
 
     const authSection = document.getElementById('authSection');
     const pendingSection = document.getElementById('pendingSection');
@@ -856,56 +854,56 @@
         renderAlerts(dev.alerts || {});
     }
 
-    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ПО ВСЕМУ ЭКРАНУ 5 СЕКУНД) ---
+    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (НА ВСЕХ ВКЛАДКАХ 5 СЕКУНД) ---
     function resetDeleteButtonEvade() {
-        deleteEvadeStartTime = 0;
-        lastJumpTimestamp = 0;
-        if (deleteEvadeTimer) {
-            clearInterval(deleteEvadeTimer);
-            deleteEvadeTimer = null;
-        }
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (btn) {
+        document.querySelectorAll('.panicking').forEach(btn => {
+            const st = evadeStates.get(btn);
+            if (st && st.timer) clearInterval(st.timer);
+            evadeStates.delete(btn);
             btn.classList.remove('panicking');
             btn.style.left = '';
             btn.style.top = '';
-            btn.innerText = 'Удалить устройство';
-        }
+            btn.innerText = btn.dataset.origText || 'Удалить';
+        });
     }
 
-    function jumpDeleteButtonAway(mouseX, mouseY) {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+    function jumpDeleteButtonAway(btn, mouseX, mouseY) {
+        if (!btn || currentUserRole !== 'admin') return;
 
         const now = Date.now();
-        if (deleteEvadeStartTime === 0) {
-            deleteEvadeStartTime = now;
+        let st = evadeStates.get(btn);
+
+        if (!st) {
+            if (!btn.dataset.origText) btn.dataset.origText = btn.innerText;
             const rect = btn.getBoundingClientRect();
             btn.classList.add('panicking');
             btn.style.left = `${rect.left}px`;
             btn.style.top = `${rect.top}px`;
 
-            deleteEvadeTimer = setInterval(() => {
-                const left = Math.ceil((5000 - (Date.now() - deleteEvadeStartTime)) / 1000);
-                if (left <= 0) {
-                    clearInterval(deleteEvadeTimer);
-                    deleteEvadeTimer = null;
+            st = { startTime: now, lastJump: 0, timer: null };
+            evadeStates.set(btn, st);
+
+            st.timer = setInterval(() => {
+                const left = Math.ceil((5000 - (Date.now() - st.startTime)) / 1000);
+                if (left <= 0 || !document.body.contains(btn)) {
+                    clearInterval(st.timer);
+                    st.timer = null;
                     btn.classList.remove('panicking');
                     btn.style.left = '';
                     btn.style.top = '';
-                    btn.innerText = 'Удалить устройство';
+                    btn.innerText = btn.dataset.origText || 'Удалить';
                 } else {
                     btn.innerText = `🏃 Убегаю (${left}с)...`;
                 }
             }, 150);
         }
 
-        if ((now - deleteEvadeStartTime) >= 5000) return;
-        if (now - lastJumpTimestamp < 90) return;
-        lastJumpTimestamp = now;
+        if ((now - st.startTime) >= 5000) return;
+        if (now - st.lastJump < 90) return;
+        st.lastJump = now;
 
-        const btnW = btn.offsetWidth || 150;
-        const btnH = btn.offsetHeight || 32;
+        const btnW = btn.offsetWidth || 140;
+        const btnH = btn.offsetHeight || 30;
         const pad = 24;
         const maxX = Math.max(pad + 10, window.innerWidth - btnW - pad);
         const maxY = Math.max(pad + 10, window.innerHeight - btnH - pad);
@@ -930,27 +928,32 @@
     const delBtn = document.getElementById('deleteDeviceBtn');
     if (delBtn) {
         delBtn.addEventListener('mouseenter', (e) => {
-            jumpDeleteButtonAway(e.clientX, e.clientY);
+            jumpDeleteButtonAway(delBtn, e.clientX, e.clientY);
         });
     }
 
     document.addEventListener('mousemove', (e) => {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || btn.classList.contains('hidden') || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
-        if (deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) return;
+        if (currentUserRole !== 'admin') return;
+        const buttons = document.querySelectorAll('#deleteDeviceBtn, .list-delete-btn');
+        buttons.forEach(btn => {
+            if (btn.classList.contains('hidden') || btn.offsetParent === null) return;
+            const st = evadeStates.get(btn);
+            if (st && (Date.now() - st.startTime) >= 5000) return;
 
-        const rect = btn.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-        const distance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
+            const rect = btn.getBoundingClientRect();
+            const centerX = rect.left + rect.width / 2;
+            const centerY = rect.top + rect.height / 2;
+            const distance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
 
-        if (distance < 130) {
-            jumpDeleteButtonAway(e.clientX, e.clientY);
-        }
+            if (distance < 120) {
+                jumpDeleteButtonAway(btn, e.clientX, e.clientY);
+            }
+        });
     });
 
     // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ ---
     function renderAllDevicesList() {
+        resetDeleteButtonEvade();
         const imeis = getAllowedDeviceImeis();
         document.getElementById('allowedDevicesCount').innerText = imeis.length;
         const container = document.getElementById('allDevicesTableContainer');
@@ -974,7 +977,7 @@
                     </div>
                     <div style="display:flex; gap:8px; align-items:center;">
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
-                        ${currentUserRole === 'admin' ? `<button class="danger-subtle" onclick="deleteDeviceByImei('${imei}')">Удалить</button>` : ''}
+                        ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
                     </div>
                 </div>
             `;
@@ -1031,12 +1034,14 @@
         refreshDevicesView();
     };
 
-    window.deleteDeviceByImei = async (imei) => {
+    window.deleteDeviceByImei = async (imei, btnEl) => {
         if (currentUserRole !== 'admin') return;
         const devSnapshot = devicesData[imei];
         if (!devSnapshot) return;
 
-        if (imei === currentDeviceImei && (deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000)) {
+        const targetBtn = btnEl || document.getElementById('deleteDeviceBtn');
+        const st = targetBtn ? evadeStates.get(targetBtn) : null;
+        if (!st || (Date.now() - st.startTime) < 5000) {
             return;
         }
 
@@ -1055,6 +1060,7 @@
         }
 
         try {
+            resetDeleteButtonEvade();
             await db.ref(`deleted_devices/${imei}`).set({
                 deletedAt: Date.now(),
                 deletedBy: auth.currentUser?.email || 'admin',
@@ -1131,8 +1137,8 @@
         }
     };
 
-    document.getElementById('deleteDeviceBtn').onclick = () => {
-        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei);
+    document.getElementById('deleteDeviceBtn').onclick = function() {
+        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, this);
     };
 
     document.getElementById('requestGpsBtn').onclick = () => {

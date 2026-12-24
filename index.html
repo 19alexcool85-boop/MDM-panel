@@ -158,7 +158,6 @@
         </div>
     </div>
 
-    <!-- ЭКРАН 1: ГЛАВНАЯ СТРАНИЦА (KPI + ОБЩАЯ КАРТА + ПОИСК/ФИЛЬТРЫ + СПИСОК + ЖУРНАЛ + КОРЗИНА) -->
     <div id="allDevicesCard" class="hidden">
         <div class="kpi-grid">
             <div class="kpi-card">
@@ -234,8 +233,6 @@
             </div>
         </div>
     </div>
-
-    <!-- ЭКРАН 2: ТОЛЬКО ПОЛЬЗОВАТЕЛИ И ЗАЯВКИ -->
     <div id="adminPanelCard" class="card hidden">
         <div class="row">
             <h3 style="margin: 0;">Управление пользователями и правами доступа</h3>
@@ -250,12 +247,10 @@
         </div>
     </div>
 
-    <!-- СООБЩЕНИЕ ПРИ ПУСТОЙ ГРУППЕ -->
     <div id="noDevicesMsg" class="card hidden">
         <p>Нет доступных устройств в выбранной группе.</p>
     </div>
 
-    <!-- ЭКРАН 3: РАБОЧАЯ ПАНЕЛЬ ВЫБРАННОГО УСТРОЙСТВА -->
     <div id="deviceWorkspace" class="hidden">
         <div class="card">
             <div class="row">
@@ -418,6 +413,7 @@
         </div>
     </div>
 </div>
+
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -428,7 +424,7 @@
     const firebaseConfig = {
         apiKey: "AIzaSyBZEWV3hXiCZ7TL9ukU9wFhafRdnbixpj4",
         authDomain: "firebaseapp.com",
-     databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+                databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
         projectId: "avtoopt-5f274",
         storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
@@ -632,7 +628,6 @@
     window.rejectUser = (uid) => {
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
-
     function updateButtonsHighlight() {
         const isAdmin = currentUserRole === 'admin';
         const allBtn = document.getElementById('filterAllBtn');
@@ -645,19 +640,16 @@
             allBtn.classList.toggle('primary', isActive);
             allBtn.classList.toggle('secondary', !isActive);
         }
-
         if (retBtn) {
             const isActive = isAdmin && currentViewMode === 'device' && adminGroupFilter === 'retail';
             retBtn.classList.toggle('primary', isActive);
             retBtn.classList.toggle('secondary', !isActive);
         }
-
         if (optBtn) {
             const isActive = isAdmin && currentViewMode === 'device' && adminGroupFilter === 'opt';
             optBtn.classList.toggle('primary', isActive);
             optBtn.classList.toggle('secondary', !isActive);
         }
-
         if (usersBtn) {
             const isActive = isAdmin && currentViewMode === 'users';
             usersBtn.classList.toggle('primary', isActive);
@@ -671,19 +663,16 @@
         currentViewMode = 'all_list';
         refreshDevicesView();
     };
-
     document.getElementById('filterRetailBtn').onclick = () => {
         adminGroupFilter = 'retail';
         currentViewMode = 'device';
         refreshDevicesView();
     };
-
     document.getElementById('filterOptBtn').onclick = () => {
         adminGroupFilter = 'opt';
         currentViewMode = 'device';
         refreshDevicesView();
     };
-
     document.getElementById('toggleUsersBtn').onclick = () => {
         resetDeleteButtonEvade();
         currentViewMode = 'users';
@@ -713,12 +702,7 @@
             attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
         marker = L.circleMarker([53.3479, 83.7798], {
-            radius: 9,
-            fillColor: '#3b82f6',
-            color: '#ffffff',
-            weight: 3,
-            opacity: 1,
-            fillOpacity: 0.9
+            radius: 9, fillColor: '#3b82f6', color: '#ffffff', weight: 3, opacity: 1, fillOpacity: 0.9
         }).addTo(map);
     }
 
@@ -787,12 +771,7 @@
                     const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleTimeString() : '-';
 
                     const m = L.circleMarker(pos, {
-                        radius: 8,
-                        fillColor: color,
-                        color: '#ffffff',
-                        weight: 2,
-                        opacity: 1,
-                        fillOpacity: 0.9
+                        radius: 8, fillColor: color, color: '#ffffff', weight: 2, opacity: 1, fillOpacity: 0.9
                     });
 
                     m.bindTooltip(name, { permanent: true, direction: 'top', offset: [0, -8], className: 'fleet-tooltip' });
@@ -811,17 +790,397 @@
             document.getElementById('fleetMapCount').innerText = `На карте: ${bounds.length}`;
             setTimeout(() => {
                 fleetMap.invalidateSize();
-                if (bounds.length === 1) {
-                    fleetMap.setView(bounds[0], 14);
-                } else if (bounds.length > 1) {
-                    fleetMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
-                }
+                if (bounds.length === 1) fleetMap.setView(bounds[0], 14);
+                else if (bounds.length > 1) fleetMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
             }, 150);
         }
 
         renderAllDevicesList();
         renderGlobalAlerts();
     }
+
+    function renderGlobalAlerts() {
+        const container = document.getElementById('globalAlertsContainer');
+        if (!container || currentUserRole !== 'admin') return;
+
+        const allEvents = [];
+        Object.entries(devicesData).forEach(([imei, d]) => {
+            const devName = d.info?.name || imei;
+            const grp = d.info?.group === 'opt' ? 'ОПТ' : (d.info?.group === 'retail' ? 'Розница' : 'Общая');
+            Object.entries(d.alerts || {}).forEach(([id, a]) => {
+                allEvents.push({
+                    imei, devName, grp,
+                    appName: a.appName || a.package,
+                    timestamp: a.timestamp || 0
+                });
+            });
+        });
+
+        allEvents.sort((a, b) => b.timestamp - a.timestamp);
+        const topEvents = allEvents.slice(0, 12);
+
+        if (topEvents.length === 0) {
+            container.innerHTML = '<div style="color: var(--muted); font-size: 13px;">Событий пока нет</div>';
+            return;
+        }
+
+        container.innerHTML = topEvents.map(ev => `
+            <div class="alert-item" style="padding: 8px 12px;">
+                <div class="row" style="margin: 0;">
+                    <div>
+                        <b>${ev.devName}</b> <span class="badge info">${ev.grp}</span> — попытка установки: <b>${ev.appName}</b>
+                        <div style="font-size: 11px; color: var(--muted);">${new Date(ev.timestamp).toLocaleString()}</div>
+                    </div>
+                    <button class="secondary" style="padding: 4px 10px; font-size: 11px;" onclick="selectDeviceFromList('${ev.imei}')">К устройству</button>
+                </div>
+            </div>
+        `).join('');
+    }
+
+    document.getElementById('fleetSearchInput')?.addEventListener('input', () => renderAllDevicesList());
+
+    document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(btn => {
+        btn.onclick = () => {
+            document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            fleetStatusFilter = btn.dataset.filter || 'all';
+            renderAllDevicesList();
+        };
+    });
+
+    function initDashboard() {
+        initMap();
+        const selector = document.getElementById('deviceSelector');
+
+        db.ref('devices').on('value', snap => {
+            devicesData = snap.val() || {};
+            Object.entries(devicesData).forEach(([imei, d]) => {
+                if (!d.info || !d.info.group) {
+                    db.ref(`devices/${imei}/info/group`).set('common');
+                }
+            });
+            refreshDevicesView();
+        });
+
+        db.ref('deleted_devices').on('value', snap => {
+            const rawDeleted = snap.val() || {};
+            const now = Date.now();
+            deletedDevicesData = {};
+
+            Object.entries(rawDeleted).forEach(([imei, item]) => {
+                const deletedAt = item.deletedAt || 0;
+                if (deletedAt > 0 && (now - deletedAt) > TEN_DAYS_MS) {
+                    if (currentUserRole === 'admin') db.ref(`deleted_devices/${imei}`).remove();
+                } else {
+                    deletedDevicesData[imei] = item;
+                }
+            });
+
+            if (currentViewMode === 'all_list') renderDeletedDevicesList();
+        });
+
+        selector.onchange = (e) => {
+            currentDeviceImei = e.target.value;
+            currentViewMode = 'device';
+            refreshDevicesView();
+        };
+    }
+
+    function refreshDevicesView() {
+        updateButtonsHighlight();
+
+        const selector = document.getElementById('deviceSelector');
+        const allDevicesCard = document.getElementById('allDevicesCard');
+        const adminPanelCard = document.getElementById('adminPanelCard');
+        const noDevicesMsg = document.getElementById('noDevicesMsg');
+        const deviceWorkspace = document.getElementById('deviceWorkspace');
+
+        selector?.classList.toggle('hidden', currentViewMode !== 'device');
+
+        const imeis = getAllowedDeviceImeis();
+        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
+
+        if (imeis.length === 0) {
+            selector.innerHTML = '<option value="">Нет доступных устройств</option>';
+        } else {
+            if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) currentDeviceImei = imeis[0];
+            selector.innerHTML = imeis.map(imei => {
+                const info = devicesData[imei].info || {};
+                const name = info.name || imei;
+                const grp = grpShort[info.group || 'common'] || 'Общая';
+                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
+            }).join('');
+        }
+
+        if (currentViewMode === 'users' && currentUserRole === 'admin') {
+            adminPanelCard?.classList.remove('hidden');
+            allDevicesCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            return;
+        }
+
+        if (currentViewMode === 'all_list') {
+            allDevicesCard?.classList.remove('hidden');
+            adminPanelCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            renderFleetDashboard();
+            renderDeletedDevicesList();
+            return;
+        }
+
+        allDevicesCard?.classList.add('hidden');
+        adminPanelCard?.classList.add('hidden');
+
+        if (imeis.length === 0) {
+            noDevicesMsg?.classList.remove('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            return;
+        }
+
+        noDevicesMsg?.classList.add('hidden');
+        deviceWorkspace?.classList.remove('hidden');
+
+        if (!map) initMap();
+        renderCurrentDevice();
+        if (map) setTimeout(() => map.invalidateSize(), 150);
+    }
+
+    function renderCurrentDevice() {
+        const dev = devicesData[currentDeviceImei];
+        if (!dev) return;
+
+        resetDeleteButtonEvade();
+
+        const info = dev.info || {};
+        const policies = dev.policies || {};
+        const loc = dev.location || {};
+
+        document.getElementById('devTitle').innerText = info.name || 'Без названия';
+        document.getElementById('devImei').innerText = currentDeviceImei;
+        document.getElementById('devModel').innerText = info.model || '-';
+        document.getElementById('devVersion').innerText = info.appVersion || '-';
+        document.getElementById('devBattery').innerText = `Батарея: ${info.battery ?? '--'}%`;
+
+        const lastSeen = info.lastSeen || 0;
+        const isOnline = lastSeen > 0 && (Date.now() - lastSeen) < 20 * 60 * 1000;
+        const statusEl = document.getElementById('devOnlineStatus');
+        if (statusEl) {
+            statusEl.innerText = isOnline ? '🟢 Онлайн' : '🔴 Офлайн';
+            statusEl.style.background = isOnline ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)';
+            statusEl.style.color = isOnline ? 'var(--success)' : 'var(--danger)';
+        }
+
+        document.getElementById('devLastSeen').innerText = lastSeen
+            ? (isOnline ? `Активен (сигнал в ${new Date(lastSeen).toLocaleTimeString()})` : `Был в сети: ${new Date(lastSeen).toLocaleString()}`)
+            : 'Сигналов ещё не было';
+
+        const grpSelect = document.getElementById('deviceGroupSelect');
+        if (grpSelect) grpSelect.value = info.group || 'common';
+
+        if (loc.lat && loc.lng && map && marker) {
+            const pos = [loc.lat, loc.lng];
+            marker.setLatLng(pos);
+            map.setView(pos, 15);
+            const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleString() : 'неизвестно';
+            document.getElementById('gpsCoordsText').innerText =
+                `Широта: ${loc.lat.toFixed(5)}, Долгота: ${loc.lng.toFixed(5)} (обновлено: ${locTime})`;
+            setTimeout(() => map.invalidateSize(), 200);
+        } else {
+            document.getElementById('gpsCoordsText').innerText = 'Координаты ещё не получены';
+        }
+
+        const lockMsgInput = document.getElementById('lockMessageInput');
+        if (lockMsgInput && document.activeElement !== lockMsgInput) {
+            lockMsgInput.value = policies.lockMessage || 'УСТРОЙСТВО ЗАБЛОКИРОВАНО. Обратитесь к администратору.';
+        }
+        const lockBtn = document.getElementById('toggleLockBtn');
+        if (lockBtn) {
+            if (policies.locked) {
+                lockBtn.innerText = 'РАЗБЛОКИРОВАТЬ ЭКРАН';
+                lockBtn.className = 'success';
+            } else {
+                lockBtn.innerText = 'Заблокировать экран';
+                lockBtn.className = 'danger';
+            }
+        }
+
+        if (window.installCountdownTimer) clearInterval(window.installCountdownTimer);
+
+        const updateInstallCountdown = () => {
+            const now = Date.now();
+            const allowedUntil = devicesData[currentDeviceImei]?.policies?.installAllowedUntil || 0;
+            const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
+            const cb = document.getElementById('cbBlockInstall');
+            const installText = document.getElementById('installStatusText');
+
+            if (cb) cb.checked = isInstallBlocked;
+            if (!installText) return;
+
+            if (allowedUntil === -1) {
+                installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
+                installText.style.color = 'var(--warning)';
+                clearInterval(window.installCountdownTimer);
+            } else if (allowedUntil > now) {
+                const totalSec = Math.ceil((allowedUntil - now) / 1000);
+                const mins = Math.floor(totalSec / 60);
+                const secs = String(totalSec % 60).padStart(2, '0');
+                installText.innerText = `Статус: РАЗРЕШЕНО (осталось ${mins}:${secs})`;
+                installText.style.color = 'var(--warning)';
+            } else {
+                installText.innerText = 'Статус: ЗАПРЕЩЕНО';
+                installText.style.color = 'var(--success)';
+                clearInterval(window.installCountdownTimer);
+                if (allowedUntil > 0 && currentUserRole === 'admin') setPolicy('installAllowedUntil', 0);
+            }
+        };
+
+        updateInstallCountdown();
+        window.installCountdownTimer = setInterval(updateInstallCountdown, 1000);
+
+        document.getElementById('cbDisallowUninstall').checked = policies.disallowUninstallApps !== false;
+        document.getElementById('cbAccountsLocked').checked = policies.accountsLocked !== false;
+        document.getElementById('cbForceLocation').checked = policies.forceLocation !== false;
+        document.getElementById('cbAutoHideGames').checked = policies.autoHideGames !== false;
+        document.getElementById('cbDisallowSafeBoot').checked = policies.disallowSafeBoot !== false;
+        document.getElementById('cbDisallowFactoryReset').checked = policies.disallowFactoryReset === true;
+        document.getElementById('cbAdbEnabled').checked = policies.adbEnabled === true;
+
+        renderAppsList(dev.apps || {});
+        renderAlerts(dev.alerts || {});
+    }
+    function resetDeleteButtonEvade() {
+        deleteEvadeStartTime = 0;
+        lastJumpTimestamp = 0;
+        if (deleteEvadeTimer) {
+            clearInterval(deleteEvadeTimer);
+            deleteEvadeTimer = null;
+        }
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (btn) {
+            btn.classList.remove('panicking');
+            btn.style.left = '';
+            btn.style.top = '';
+            btn.innerText = 'Удалить устройство';
+        }
+    }
+
+    function jumpDeleteButtonAway(mouseX, mouseY) {
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (!btn || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+
+        const now = Date.now();
+        if (deleteEvadeStartTime === 0) {
+            deleteEvadeStartTime = now;
+            const rect = btn.getBoundingClientRect();
+            btn.classList.add('panicking');
+            btn.style.left = `${rect.left}px`;
+            btn.style.top = `${rect.top}px`;
+
+            deleteEvadeTimer = setInterval(() => {
+                if ((Date.now() - deleteEvadeStartTime) >= 5000) {
+                    clearInterval(deleteEvadeTimer);
+                    deleteEvadeTimer = null;
+                    btn.classList.remove('panicking');
+                    btn.style.left = '';
+                    btn.style.top = '';
+                }
+            }, 150);
+        }
+
+        if ((now - deleteEvadeStartTime) >= 5000) return;
+        if (now - lastJumpTimestamp < 90) return;
+        lastJumpTimestamp = now;
+
+        const btnW = btn.offsetWidth || 140;
+        const btnH = btn.offsetHeight || 30;
+        const pad = 24;
+        const maxX = Math.max(pad + 10, window.innerWidth - btnW - pad);
+        const maxY = Math.max(pad + 10, window.innerHeight - btnH - pad);
+
+        let nextX = pad + Math.random() * (maxX - pad);
+        let nextY = pad + Math.random() * (maxY - pad);
+        for (let i = 0; i < 12; i++) {
+            const candX = pad + Math.random() * (maxX - pad);
+            const candY = pad + Math.random() * (maxY - pad);
+            const dist = Math.hypot(candX + btnW / 2 - mouseX, candY + btnH / 2 - mouseY);
+            if (dist > 220) {
+                nextX = candX;
+                nextY = candY;
+                break;
+            }
+        }
+
+        btn.style.left = `${Math.round(nextX)}px`;
+        btn.style.top = `${Math.round(nextY)}px`;
+    }
+
+    const delBtn = document.getElementById('deleteDeviceBtn');
+    if (delBtn) {
+        delBtn.addEventListener('mouseenter', (e) => jumpDeleteButtonAway(e.clientX, e.clientY));
+    }
+
+    document.addEventListener('mousemove', (e) => {
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (!btn || btn.classList.contains('hidden') || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+        if (deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) return;
+
+        const rect = btn.getBoundingClientRect();
+        const distance = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+        if (distance < 120) jumpDeleteButtonAway(e.clientX, e.clientY);
+    });
+
+    function renderAllDevicesList() {
+        resetDeleteButtonEvade();
+        const searchQuery = (document.getElementById('fleetSearchInput')?.value || '').trim().toLowerCase();
+        const now = Date.now();
+
+        const imeis = getAllowedDeviceImeis().filter(imei => {
+            const d = devicesData[imei] || {};
+            const info = d.info || {};
+            const isOnline = (info.lastSeen || 0) > 0 && (now - info.lastSeen) < 20 * 60 * 1000;
+            const isLocked = d.policies?.locked === true;
+            const isLowBat = typeof info.battery === 'number' && info.battery < 20;
+
+            if (fleetStatusFilter === 'online' && !isOnline) return false;
+            if (fleetStatusFilter === 'offline' && isOnline) return false;
+            if (fleetStatusFilter === 'locked' && !isLocked) return false;
+            if (fleetStatusFilter === 'low_bat' && !isLowBat) return false;
+
+            if (searchQuery) {
+                const hay = `${info.name || ''} ${imei} ${info.model || ''}`.toLowerCase();
+                if (!hay.includes(searchQuery)) return false;
+            }
+            return true;
+        });
+
+        document.getElementById('allowedDevicesCount').innerText = imeis.length;
+        const container = document.getElementById('allDevicesTableContainer');
+        if (imeis.length === 0) {
+            container.innerHTML = '<p style="color:var(--muted);">Устройства по заданному фильтру не найдены.</p>';
+            return;
+        }
+
+        const grpNames = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
+        const grpBadgeClass = { common: 'badge', opt: 'badge info', retail: 'badge ok' };
+
+        container.innerHTML = imeis.map(imei => {
+            const d = devicesData[imei] || {};
+            const info = d.info || {};
+            const policies = d.policies || {};
+            const grp = info.group || 'common';
+            const grpLabel = grpNames[grp] || 'Общая';
+            const isLocked = policies.locked === true;
+            const isOnline = (info.lastSeen || 0) > 0 && (now - info.lastSeen) < 20 * 60 * 1000;
+            const netText = isOnline ? '🟢 Онлайн' : `🔴 Офлайн (${info.lastSeen ? new Date(info.lastSeen).toLocaleString() : 'нет данных'})`;
+
+            const bat = info.battery;
+            const batClass = (typeof bat === 'number') ? (bat < 20 ? 'err' : (bat < 50 ? 'warn' : 'ok')) : '';
+            const batBadge = `<span class="badge ${batClass}">🔋 ${bat ?? '--'}%</span>`;
+
+            const allowedUntil = policies.installAllowedUntil || 0;
+            const installOpen = allowedUntil === -1 || allowedUntil > now;
             const shieldBadge = installOpen
                 ? `<span class="badge warn" title="Установка ПО временно разрешена">⚠️ Установка открыта</span>`
                 : `<span class="badge ok" title="Установка ПО заблокирована">🛡️ Защита активна</span>`;
@@ -859,7 +1218,6 @@
         db.ref(`devices/${imei}/policies/locked`).set(newState);
     };
 
-    // --- КОРЗИНА (10 ДНЕЙ) И ВОССТАНОВЛЕНИЕ ---
     function renderDeletedDevicesList() {
         const container = document.getElementById('deletedDevicesContainer');
         const countEl = document.getElementById('deletedDevicesCount');
@@ -966,7 +1324,6 @@
         }
     };
 
-    // --- ОБРАБОТЧИКИ УПРАВЛЕНИЯ (ТОЛЬКО ДЛЯ ADMIN) ---
     function setPolicy(key, value) {
         if (!currentDeviceImei || currentUserRole !== 'admin') return;
         db.ref(`devices/${currentDeviceImei}/policies/${key}`).set(value);
@@ -1063,7 +1420,6 @@
         }
     };
 
-    // --- СПИСОК ПРИЛОЖЕНИЙ И ЖУРНАЛ ---
     document.getElementById('appSearchInput').oninput = () => {
         if (currentDeviceImei) renderAppsList(devicesData[currentDeviceImei]?.apps || {});
     };

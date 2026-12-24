@@ -612,10 +612,41 @@ if (badge) {
             }
         }
 
-        const now = Date.now();
-        const allowedUntil = policies.installAllowedUntil || 0;
-        const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
-        document.getElementById('cbBlockInstall').checked = isInstallBlocked;
+                if (window.installCountdownTimer) clearInterval(window.installCountdownTimer);
+
+        const updateInstallCountdown = () => {
+            const now = Date.now();
+            const allowedUntil = devicesData[currentDeviceImei]?.policies?.installAllowedUntil || 0;
+            const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
+            const cb = document.getElementById('cbBlockInstall');
+            const installText = document.getElementById('installStatusText');
+
+            if (cb) cb.checked = isInstallBlocked;
+            if (!installText) return;
+
+            if (allowedUntil === -1) {
+                installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
+                installText.style.color = 'var(--warning)';
+                clearInterval(window.installCountdownTimer);
+            } else if (allowedUntil > now) {
+                const totalSec = Math.ceil((allowedUntil - now) / 1000);
+                const mins = Math.floor(totalSec / 60);
+                const secs = String(totalSec % 60).padStart(2, '0');
+                installText.innerText = `Статус: РАЗРЕШЕНО (осталось ${mins}:${secs})`;
+                installText.style.color = 'var(--warning)';
+            } else {
+                installText.innerText = 'Статус: ЗАПРЕЩЕНО';
+                installText.style.color = 'var(--success)';
+                clearInterval(window.installCountdownTimer);
+                if (allowedUntil > 0 && currentUserRole === 'admin') {
+                    setPolicy('installAllowedUntil', 0);
+                }
+            }
+        };
+
+        updateInstallCountdown();
+        window.installCountdownTimer = setInterval(updateInstallCountdown, 1000);
+
 
         const installText = document.getElementById('installStatusText');
         if (allowedUntil === -1) {

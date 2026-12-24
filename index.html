@@ -424,7 +424,7 @@
     const firebaseConfig = {
         apiKey: "AIzaSyBZEWV3hXiCZ7TL9ukU9wFhafRdnbixpj4",
         authDomain: "firebaseapp.com",
-                databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+        databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
         projectId: "avtoopt-5f274",
         storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
@@ -452,10 +452,10 @@
     let fleetMap = null;
     let fleetMarkersLayer = null;
 
-    
+    let activeEvadeBtn = null;
+    let deleteEvadeStartTime = 0;
     let deleteEvadeTimer = null;
     let lastJumpTimestamp = 0;
-
     const authSection = document.getElementById('authSection');
     const pendingSection = document.getElementById('pendingSection');
     const dashboardSection = document.getElementById('dashboardSection');
@@ -628,6 +628,7 @@
     window.rejectUser = (uid) => {
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
+
     function updateButtonsHighlight() {
         const isAdmin = currentUserRole === 'admin';
         const allBtn = document.getElementById('filterAllBtn');
@@ -836,227 +837,11 @@
             </div>
         `).join('');
     }
-
-    document.getElementById('fleetSearchInput')?.addEventListener('input', () => renderAllDevicesList());
-
-    document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(btn => {
-        btn.onclick = () => {
-            document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            fleetStatusFilter = btn.dataset.filter || 'all';
-            renderAllDevicesList();
-        };
-    });
-
-    function initDashboard() {
-        initMap();
-        const selector = document.getElementById('deviceSelector');
-
-        db.ref('devices').on('value', snap => {
-            devicesData = snap.val() || {};
-            Object.entries(devicesData).forEach(([imei, d]) => {
-                if (!d.info || !d.info.group) {
-                    db.ref(`devices/${imei}/info/group`).set('common');
-                }
-            });
-            refreshDevicesView();
-        });
-
-        db.ref('deleted_devices').on('value', snap => {
-            const rawDeleted = snap.val() || {};
-            const now = Date.now();
-            deletedDevicesData = {};
-
-            Object.entries(rawDeleted).forEach(([imei, item]) => {
-                const deletedAt = item.deletedAt || 0;
-                if (deletedAt > 0 && (now - deletedAt) > TEN_DAYS_MS) {
-                    if (currentUserRole === 'admin') db.ref(`deleted_devices/${imei}`).remove();
-                } else {
-                    deletedDevicesData[imei] = item;
-                }
-            });
-
-            if (currentViewMode === 'all_list') renderDeletedDevicesList();
-        });
-
-        selector.onchange = (e) => {
-            currentDeviceImei = e.target.value;
-            currentViewMode = 'device';
-            refreshDevicesView();
-        };
-    }
-
-    function refreshDevicesView() {
-        updateButtonsHighlight();
-
-        const selector = document.getElementById('deviceSelector');
-        const allDevicesCard = document.getElementById('allDevicesCard');
-        const adminPanelCard = document.getElementById('adminPanelCard');
-        const noDevicesMsg = document.getElementById('noDevicesMsg');
-        const deviceWorkspace = document.getElementById('deviceWorkspace');
-
-        selector?.classList.toggle('hidden', currentViewMode !== 'device');
-
-        const imeis = getAllowedDeviceImeis();
-        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
-
-        if (imeis.length === 0) {
-            selector.innerHTML = '<option value="">Нет доступных устройств</option>';
-        } else {
-            if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) currentDeviceImei = imeis[0];
-            selector.innerHTML = imeis.map(imei => {
-                const info = devicesData[imei].info || {};
-                const name = info.name || imei;
-                const grp = grpShort[info.group || 'common'] || 'Общая';
-                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
-            }).join('');
-        }
-
-        if (currentViewMode === 'users' && currentUserRole === 'admin') {
-            adminPanelCard?.classList.remove('hidden');
-            allDevicesCard?.classList.add('hidden');
-            noDevicesMsg?.classList.add('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            return;
-        }
-
-        if (currentViewMode === 'all_list') {
-            allDevicesCard?.classList.remove('hidden');
-            adminPanelCard?.classList.add('hidden');
-            noDevicesMsg?.classList.add('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            renderFleetDashboard();
-            renderDeletedDevicesList();
-            return;
-        }
-
-        allDevicesCard?.classList.add('hidden');
-        adminPanelCard?.classList.add('hidden');
-
-        if (imeis.length === 0) {
-            noDevicesMsg?.classList.remove('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            return;
-        }
-
-        noDevicesMsg?.classList.add('hidden');
-        deviceWorkspace?.classList.remove('hidden');
-
-        if (!map) initMap();
-        renderCurrentDevice();
-        if (map) setTimeout(() => map.invalidateSize(), 150);
-    }
-
-    function renderCurrentDevice() {
-        const dev = devicesData[currentDeviceImei];
-        if (!dev) return;
-
-        resetDeleteButtonEvade();
-
-        const info = dev.info || {};
-        const policies = dev.policies || {};
-        const loc = dev.location || {};
-
-        document.getElementById('devTitle').innerText = info.name || 'Без названия';
-        document.getElementById('devImei').innerText = currentDeviceImei;
-        document.getElementById('devModel').innerText = info.model || '-';
-        document.getElementById('devVersion').innerText = info.appVersion || '-';
-        document.getElementById('devBattery').innerText = `Батарея: ${info.battery ?? '--'}%`;
-
-        const lastSeen = info.lastSeen || 0;
-        const isOnline = lastSeen > 0 && (Date.now() - lastSeen) < 20 * 60 * 1000;
-        const statusEl = document.getElementById('devOnlineStatus');
-        if (statusEl) {
-            statusEl.innerText = isOnline ? '🟢 Онлайн' : '🔴 Офлайн';
-            statusEl.style.background = isOnline ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)';
-            statusEl.style.color = isOnline ? 'var(--success)' : 'var(--danger)';
-        }
-
-        document.getElementById('devLastSeen').innerText = lastSeen
-            ? (isOnline ? `Активен (сигнал в ${new Date(lastSeen).toLocaleTimeString()})` : `Был в сети: ${new Date(lastSeen).toLocaleString()}`)
-            : 'Сигналов ещё не было';
-
-        const grpSelect = document.getElementById('deviceGroupSelect');
-        if (grpSelect) grpSelect.value = info.group || 'common';
-
-        if (loc.lat && loc.lng && map && marker) {
-            const pos = [loc.lat, loc.lng];
-            marker.setLatLng(pos);
-            map.setView(pos, 15);
-            const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleString() : 'неизвестно';
-            document.getElementById('gpsCoordsText').innerText =
-                `Широта: ${loc.lat.toFixed(5)}, Долгота: ${loc.lng.toFixed(5)} (обновлено: ${locTime})`;
-            setTimeout(() => map.invalidateSize(), 200);
-        } else {
-            document.getElementById('gpsCoordsText').innerText = 'Координаты ещё не получены';
-        }
-
-        const lockMsgInput = document.getElementById('lockMessageInput');
-        if (lockMsgInput && document.activeElement !== lockMsgInput) {
-            lockMsgInput.value = policies.lockMessage || 'УСТРОЙСТВО ЗАБЛОКИРОВАНО. Обратитесь к администратору.';
-        }
-        const lockBtn = document.getElementById('toggleLockBtn');
-        if (lockBtn) {
-            if (policies.locked) {
-                lockBtn.innerText = 'РАЗБЛОКИРОВАТЬ ЭКРАН';
-                lockBtn.className = 'success';
-            } else {
-                lockBtn.innerText = 'Заблокировать экран';
-                lockBtn.className = 'danger';
-            }
-        }
-
-        if (window.installCountdownTimer) clearInterval(window.installCountdownTimer);
-
-        const updateInstallCountdown = () => {
-            const now = Date.now();
-            const allowedUntil = devicesData[currentDeviceImei]?.policies?.installAllowedUntil || 0;
-            const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
-            const cb = document.getElementById('cbBlockInstall');
-            const installText = document.getElementById('installStatusText');
-
-            if (cb) cb.checked = isInstallBlocked;
-            if (!installText) return;
-
-            if (allowedUntil === -1) {
-                installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
-                installText.style.color = 'var(--warning)';
-                clearInterval(window.installCountdownTimer);
-            } else if (allowedUntil > now) {
-                const totalSec = Math.ceil((allowedUntil - now) / 1000);
-                const mins = Math.floor(totalSec / 60);
-                const secs = String(totalSec % 60).padStart(2, '0');
-                installText.innerText = `Статус: РАЗРЕШЕНО (осталось ${mins}:${secs})`;
-                installText.style.color = 'var(--warning)';
-            } else {
-                installText.innerText = 'Статус: ЗАПРЕЩЕНО';
-                installText.style.color = 'var(--success)';
-                clearInterval(window.installCountdownTimer);
-                if (allowedUntil > 0 && currentUserRole === 'admin') setPolicy('installAllowedUntil', 0);
-            }
-        };
-
-        updateInstallCountdown();
-        window.installCountdownTimer = setInterval(updateInstallCountdown, 1000);
-
-        document.getElementById('cbDisallowUninstall').checked = policies.disallowUninstallApps !== false;
-        document.getElementById('cbAccountsLocked').checked = policies.accountsLocked !== false;
-        document.getElementById('cbForceLocation').checked = policies.forceLocation !== false;
-        document.getElementById('cbAutoHideGames').checked = policies.autoHideGames !== false;
-        document.getElementById('cbDisallowSafeBoot').checked = policies.disallowSafeBoot !== false;
-        document.getElementById('cbDisallowFactoryReset').checked = policies.disallowFactoryReset === true;
-        document.getElementById('cbAdbEnabled').checked = policies.adbEnabled === true;
-
-        renderAppsList(dev.apps || {});
-        renderAlerts(dev.alerts || {});
-    }
-       // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ТА, К КОТОРОЙ ПОДВЕЛИ КУРСОР, С ПЕРЕЗАРЯДКОЙ) ---
-   
-    var activeEvadeBtn = null;
-    var deleteEvadeStartTime = 0;
-    var deleteEvadeTimer = null;
-    var lastJumpTimestamp = 0;
-    var evadeReadyToRearm = false;
+    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ВЫБРАННАЯ, 5 СЕК, С ПЕРЕЗАРЯДКОЙ) ---
+    let activeEvadeBtn = null;
+    let deleteEvadeStartTime = 0;
+    let deleteEvadeTimer = null;
+    let lastJumpTimestamp = 0;
 
     function resetDeleteButtonEvade() {
         if (deleteEvadeTimer) {
@@ -1071,23 +856,16 @@
         activeEvadeBtn = null;
         deleteEvadeStartTime = 0;
         lastJumpTimestamp = 0;
-        evadeReadyToRearm = false;
     }
 
     function jumpDeleteButtonAway(btn, mouseX, mouseY) {
         if (!btn || currentUserRole !== 'admin') return;
-
-        // Если до этого убегала другая кнопка — возвращаем её на место
-        if (activeEvadeBtn && activeEvadeBtn !== btn) {
-            resetDeleteButtonEvade();
-        }
+        if (activeEvadeBtn && activeEvadeBtn !== btn) resetDeleteButtonEvade();
 
         const now = Date.now();
         if (deleteEvadeStartTime === 0) {
             activeEvadeBtn = btn;
             deleteEvadeStartTime = now;
-            evadeReadyToRearm = false;
-
             const rect = btn.getBoundingClientRect();
             btn.classList.add('panicking');
             btn.style.left = `${rect.left}px`;
@@ -1104,8 +882,7 @@
             }, 150);
         }
 
-        if ((now - deleteEvadeStartTime) >= 5000) return;
-        if (now - lastJumpTimestamp < 90) return;
+        if ((now - deleteEvadeStartTime) >= 5000 || (now - lastJumpTimestamp) < 90) return;
         lastJumpTimestamp = now;
 
         const btnW = btn.offsetWidth || 120;
@@ -1117,16 +894,14 @@
         let nextX = pad + Math.random() * (maxX - pad);
         let nextY = pad + Math.random() * (maxY - pad);
         for (let i = 0; i < 12; i++) {
-            const candX = pad + Math.random() * (maxX - pad);
-            const candY = pad + Math.random() * (maxY - pad);
-            const dist = Math.hypot(candX + btnW / 2 - mouseX, candY + btnH / 2 - mouseY);
-            if (dist > 220) {
-                nextX = candX;
-                nextY = candY;
+            const cx = pad + Math.random() * (maxX - pad);
+            const cy = pad + Math.random() * (maxY - pad);
+            if (Math.hypot(cx + btnW / 2 - mouseX, cy + btnH / 2 - mouseY) > 220) {
+                nextX = cx;
+                nextY = cy;
                 break;
             }
         }
-
         btn.style.left = `${Math.round(nextX)}px`;
         btn.style.top = `${Math.round(nextY)}px`;
     }
@@ -1134,41 +909,29 @@
     document.addEventListener('mousemove', (e) => {
         if (currentUserRole !== 'admin') return;
 
-        // Если 5 секунд паники уже прошли для активной кнопки:
         if (activeEvadeBtn && deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) {
-            const rect = activeEvadeBtn.getBoundingClientRect();
-            const distToActive = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
-            // Как только курсор увели дальше 160px — взводим защиту заново
-            if (distToActive > 160) {
+            const r = activeEvadeBtn.getBoundingClientRect();
+            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > 160) {
                 resetDeleteButtonEvade();
             }
             return;
         }
 
-        // Если кнопка уже в процессе убегания — продолжаем отпрыгивать от курсора
         if (activeEvadeBtn && deleteEvadeStartTime > 0) {
-            const rect = activeEvadeBtn.getBoundingClientRect();
-            const dist = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
-            if (dist < 120) {
+            const r = activeEvadeBtn.getBoundingClientRect();
+            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < 120) {
                 jumpDeleteButtonAway(activeEvadeBtn, e.clientX, e.clientY);
             }
             return;
         }
 
-        // Ищем кнопку удаления, к которой курсор подошёл ближе 100px
-        const selector = (currentViewMode === 'device') ? '#deleteDeviceBtn' : (currentViewMode === 'all_list' ? '.list-delete-btn' : '');
-        if (!selector) return;
-    let activeEvadeBtn = null;
-    let deleteEvadeStartTime = 0;
-    let deleteEvadeTimer = null;
-    let lastJumpTimestamp = 0;
+        const sel = (currentViewMode === 'device') ? '#deleteDeviceBtn' : (currentViewMode === 'all_list' ? '.list-delete-btn' : '');
+        if (!sel) return;
 
-        const candidates = document.querySelectorAll(selector);
-        for (const btn of candidates) {
+        for (const btn of document.querySelectorAll(sel)) {
             if (btn.classList.contains('hidden') || btn.offsetParent === null) continue;
-            const rect = btn.getBoundingClientRect();
-            const dist = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
-            if (dist < 100) {
+            const r = btn.getBoundingClientRect();
+            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < 100) {
                 jumpDeleteButtonAway(btn, e.clientX, e.clientY);
                 break;
             }
@@ -1177,7 +940,7 @@
 
     function renderAllDevicesList() {
         resetDeleteButtonEvade();
-        const searchQuery = (document.getElementById('fleetSearchInput')?.value || '').trim().toLowerCase();
+        const q = (document.getElementById('fleetSearchInput')?.value || '').trim().toLowerCase();
         const now = Date.now();
 
         const imeis = getAllowedDeviceImeis().filter(imei => {
@@ -1191,11 +954,7 @@
             if (fleetStatusFilter === 'offline' && isOnline) return false;
             if (fleetStatusFilter === 'locked' && !isLocked) return false;
             if (fleetStatusFilter === 'low_bat' && !isLowBat) return false;
-
-            if (searchQuery) {
-                const hay = `${info.name || ''} ${imei} ${info.model || ''}`.toLowerCase();
-                if (!hay.includes(searchQuery)) return false;
-            }
+            if (q && !`${info.name || ''} ${imei} ${info.model || ''}`.toLowerCase().includes(q)) return false;
             return true;
         });
 
@@ -1214,41 +973,28 @@
             const info = d.info || {};
             const policies = d.policies || {};
             const grp = info.group || 'common';
-            const grpLabel = grpNames[grp] || 'Общая';
             const isLocked = policies.locked === true;
             const isOnline = (info.lastSeen || 0) > 0 && (now - info.lastSeen) < 20 * 60 * 1000;
             const netText = isOnline ? '🟢 Онлайн' : `🔴 Офлайн (${info.lastSeen ? new Date(info.lastSeen).toLocaleString() : 'нет данных'})`;
-
             const bat = info.battery;
             const batClass = (typeof bat === 'number') ? (bat < 20 ? 'err' : (bat < 50 ? 'warn' : 'ok')) : '';
-            const batBadge = `<span class="badge ${batClass}">🔋 ${bat ?? '--'}%</span>`;
-
             const allowedUntil = policies.installAllowedUntil || 0;
             const installOpen = allowedUntil === -1 || allowedUntil > now;
-            const shieldBadge = installOpen
-                ? `<span class="badge warn" title="Установка ПО временно разрешена">⚠️ Установка открыта</span>`
-                : `<span class="badge ok" title="Установка ПО заблокирована">🛡️ Защита активна</span>`;
-
-            const lockBadge = isLocked ? `<span class="badge err">🔒 Заблокирован</span>` : '';
 
             return `
                 <div class="row" style="border-bottom:1px solid var(--border); padding:12px 0; margin:0;">
                     <div style="flex: 1; min-width: 240px;">
                         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
                             <b>${info.name || 'Без названия'}</b>
-                            <span class="${grpBadgeClass[grp] || 'badge'}">${grpLabel}</span>
-                            ${batBadge}
-                            ${shieldBadge}
-                            ${lockBadge}
+                            <span class="${grpBadgeClass[grp] || 'badge'}">${grpNames[grp] || 'Общая'}</span>
+                            <span class="badge ${batClass}">🔋 ${bat ?? '--'}%</span>
+                            ${installOpen ? '<span class="badge warn">⚠️ Установка открыта</span>' : '<span class="badge ok">🛡️ Защита активна</span>'}
+                            ${isLocked ? '<span class="badge err">🔒 Заблокирован</span>' : ''}
                         </div>
                         <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'}</div>
                     </div>
                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                        ${currentUserRole === 'admin' ? `
-                            <button class="${isLocked ? 'success' : 'warning'}" style="padding:6px 10px; font-size:12px;" onclick="quickToggleLock('${imei}', ${!isLocked})">
-                                ${isLocked ? 'Разблокировать' : 'Заблокировать'}
-                            </button>
-                        ` : ''}
+                        ${currentUserRole === 'admin' ? `<button class="${isLocked ? 'success' : 'warning'}" style="padding:6px 10px; font-size:12px;" onclick="quickToggleLock('${imei}', ${!isLocked})">${isLocked ? 'Разблокировать' : 'Заблокировать'}</button>` : ''}
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
                         ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
                     </div>
@@ -1257,10 +1003,8 @@
         }).join('');
     }
 
-
     window.quickToggleLock = (imei, newState) => {
-        if (currentUserRole !== 'admin') return;
-        db.ref(`devices/${imei}/policies/locked`).set(newState);
+        if (currentUserRole === 'admin') db.ref(`devices/${imei}/policies/locked`).set(newState);
     };
 
     function renderDeletedDevicesList() {
@@ -1270,7 +1014,6 @@
 
         const entries = Object.entries(deletedDevicesData);
         if (countEl) countEl.innerText = entries.length;
-
         if (entries.length === 0) {
             container.innerHTML = '<p style="color:var(--muted); font-size:13px; margin:0;">Корзина пуста.</p>';
             return;
@@ -1280,23 +1023,17 @@
         const now = Date.now();
 
         container.innerHTML = entries.map(([imei, item]) => {
-            const devData = item.data || {};
-            const info = devData.info || {};
-            const grp = grpNames[info.group || 'common'] || 'Общая';
+            const info = item.data?.info || {};
             const deletedAt = item.deletedAt || now;
-            const msLeft = Math.max(0, TEN_DAYS_MS - (now - deletedAt));
-            const daysLeft = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
-
+            const daysLeft = Math.ceil(Math.max(0, TEN_DAYS_MS - (now - deletedAt)) / (24 * 60 * 60 * 1000));
             return `
                 <div class="row" style="border-bottom:1px solid var(--border); padding:10px 0; margin:0; opacity: 0.85;">
                     <div>
-                        <b>${info.name || 'Без названия'}</b> <span class="badge">${grp}</span>
+                        <b>${info.name || 'Без названия'}</b> <span class="badge">${grpNames[info.group || 'common'] || 'Общая'}</span>
                         <span class="badge err" style="margin-left:4px;">Удалится через ${daysLeft} дн.</span>
                         <div style="font-size:12px; color:var(--muted);">IMEI: ${imei} | ${info.model || '-'} | Удалено: ${new Date(deletedAt).toLocaleString()}</div>
                     </div>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        <button class="success" style="padding:6px 12px; font-size:12px;" onclick="restoreDeviceByImei('${imei}')">Восстановить</button>
-                    </div>
+                    <button class="success" style="padding:6px 12px; font-size:12px;" onclick="restoreDeviceByImei('${imei}')">Восстановить</button>
                 </div>
             `;
         }).join('');
@@ -1305,45 +1042,31 @@
     window.selectDeviceFromList = (imei) => {
         currentDeviceImei = imei;
         const grp = devicesData[imei]?.info?.group || 'common';
-        if (currentUserRole === 'admin') {
-            adminGroupFilter = (grp === 'opt' || grp === 'retail') ? grp : 'all';
-        }
+        if (currentUserRole === 'admin') adminGroupFilter = (grp === 'opt' || grp === 'retail') ? grp : 'all';
         currentViewMode = 'device';
         refreshDevicesView();
     };
 
-    window.deleteDeviceByImei = async (imei, fromList = false) => {
+    window.deleteDeviceByImei = async (imei, btnEl) => {
         if (currentUserRole !== 'admin') return;
         const devSnapshot = devicesData[imei];
         if (!devSnapshot) return;
 
-        if (!fromList && imei === currentDeviceImei && (deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000)) {
-            return;
-        }
+        const targetBtn = btnEl || document.getElementById('deleteDeviceBtn');
+        if (activeEvadeBtn !== targetBtn || deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000) return;
 
         const name = devSnapshot.info?.name || 'Без названия';
-        const last4 = String(imei).slice(-4).toLowerCase();
-        const userInput = prompt(
-            `Подтверждение удаления устройства "${name}" (IMEI/ID: ${imei}).\n` +
-            `Устройство будет перемещено в Корзину на 10 дней с возможностью восстановления.\n\n` +
-            `Для подтверждения введите последние 4 символа IMEI/ID:`
-        );
-
+        const userInput = prompt(`Подтверждение удаления "${name}" (IMEI: ${imei}).\nУстройство попадёт в Корзину на 10 дней.\n\nВведите последние 4 символа IMEI/ID:`);
         if (userInput === null) return;
-        if (userInput.trim().toLowerCase() !== last4) {
+        if (userInput.trim().toLowerCase() !== String(imei).slice(-4).toLowerCase()) {
             alert('Неверные символы! Удаление отменено.');
             return;
         }
 
         try {
             resetDeleteButtonEvade();
-            await db.ref(`deleted_devices/${imei}`).set({
-                deletedAt: Date.now(),
-                deletedBy: auth.currentUser?.email || 'admin',
-                data: devSnapshot
-            });
+            await db.ref(`deleted_devices/${imei}`).set({ deletedAt: Date.now(), deletedBy: auth.currentUser?.email || 'admin', data: devSnapshot });
             await db.ref(`devices/${imei}`).remove();
-
             if (currentDeviceImei === imei) {
                 currentDeviceImei = null;
                 currentViewMode = 'all_list';
@@ -1353,28 +1076,22 @@
             alert('Ошибка при удалении: ' + err.message);
         }
     };
-    document.getElementById('deleteDeviceBtn').onclick = function() {
-        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, this);
-    };
 
     window.restoreDeviceByImei = async (imei) => {
         if (currentUserRole !== 'admin') return;
         const item = deletedDevicesData[imei];
-        if (!item || !item.data) return;
-
-        const name = item.data.info?.name || imei;
+        if (!item?.data) return;
         try {
             await db.ref(`devices/${imei}`).set(item.data);
             await db.ref(`deleted_devices/${imei}`).remove();
-            alert(`Устройство "${name}" успешно восстановлено со всеми настройками!`);
+            alert(`Устройство "${item.data.info?.name || imei}" восстановлено!`);
         } catch (err) {
             alert('Ошибка при восстановлении: ' + err.message);
         }
     };
 
     function setPolicy(key, value) {
-        if (!currentDeviceImei || currentUserRole !== 'admin') return;
-        db.ref(`devices/${currentDeviceImei}/policies/${key}`).set(value);
+        if (currentDeviceImei && currentUserRole === 'admin') db.ref(`devices/${currentDeviceImei}/policies/${key}`).set(value);
     }
 
     document.getElementById('cbBlockInstall').onchange = (e) => setPolicy('installAllowedUntil', e.target.checked ? 0 : -1);
@@ -1390,14 +1107,8 @@
     document.getElementById('applyStrictProfileBtn').onclick = () => {
         if (!currentDeviceImei || currentUserRole !== 'admin') return;
         db.ref(`devices/${currentDeviceImei}/policies`).update({
-            installAllowedUntil: 0,
-            disallowUninstallApps: true,
-            accountsLocked: true,
-            forceLocation: true,
-            autoHideGames: true,
-            disallowSafeBoot: true,
-            disallowFactoryReset: true,
-            adbEnabled: false
+            installAllowedUntil: 0, disallowUninstallApps: true, accountsLocked: true,
+            forceLocation: true, autoHideGames: true, disallowSafeBoot: true, disallowFactoryReset: true, adbEnabled: false
         });
     };
 
@@ -1410,13 +1121,11 @@
     };
 
     document.getElementById('deviceGroupSelect').onchange = (e) => {
-        if (currentDeviceImei && currentUserRole === 'admin') {
-            db.ref(`devices/${currentDeviceImei}/info/group`).set(e.target.value);
-        }
+        if (currentDeviceImei && currentUserRole === 'admin') db.ref(`devices/${currentDeviceImei}/info/group`).set(e.target.value);
     };
 
-    document.getElementById('deleteDeviceBtn').onclick = () => {
-        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, false);
+    document.getElementById('deleteDeviceBtn').onclick = function() {
+        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, this);
     };
 
     document.getElementById('requestGpsBtn').onclick = () => {
@@ -1432,8 +1141,7 @@
     };
 
     document.getElementById('toggleLockBtn').onclick = () => {
-        const current = devicesData[currentDeviceImei]?.policies?.locked === true;
-        setPolicy('locked', !current);
+        setPolicy('locked', !(devicesData[currentDeviceImei]?.policies?.locked === true));
     };
 
     document.getElementById('syncAppsBtn').onclick = () => {
@@ -1446,26 +1154,18 @@
     document.getElementById('pushApkUpdateBtn').onclick = () => {
         if (currentUserRole !== 'admin') return;
         const url = document.getElementById('apkUrlInput').value.trim();
-        if (!url.startsWith('http')) {
-            alert('Введите корректную http/https ссылку на файл!');
-            return;
-        }
+        if (!url.startsWith('http')) return alert('Введите корректную http/https ссылку!');
         const allImeis = Object.keys(devicesData);
-        if (allImeis.length === 0) return;
-        if (!confirm(`Отправить обновление сразу на все устройства (${allImeis.length} шт.)?`)) return;
+        if (!allImeis.length || !confirm(`Отправить обновление сразу на все устройства (${allImeis.length} шт.)?`)) return;
 
         const updates = {};
-        allImeis.forEach(imei => {
-            updates[`devices/${imei}/commands/updateApkUrl`] = url;
-        });
+        allImeis.forEach(imei => { updates[`devices/${imei}/commands/updateApkUrl`] = url; });
         db.ref().update(updates);
         alert(`Команда обновления отправлена на ${allImeis.length} устройств!`);
     };
 
     document.getElementById('clearAlertsBtn').onclick = () => {
-        if (currentDeviceImei && currentUserRole === 'admin') {
-            db.ref(`devices/${currentDeviceImei}/alerts`).remove();
-        }
+        if (currentDeviceImei && currentUserRole === 'admin') db.ref(`devices/${currentDeviceImei}/alerts`).remove();
     };
 
     document.getElementById('appSearchInput').oninput = () => {
@@ -1473,17 +1173,13 @@
     };
 
     function renderAppsList(apps) {
-        const query = document.getElementById('appSearchInput').value.toLowerCase();
+        const q = document.getElementById('appSearchInput').value.toLowerCase();
         const container = document.getElementById('appsListContainer');
-        const entries = Object.entries(apps).filter(([key, app]) =>
-            (app.label || '').toLowerCase().includes(query) || (app.package || '').toLowerCase().includes(query)
-        );
-
-        if (entries.length === 0) {
+        const entries = Object.entries(apps).filter(([, a]) => (a.label || '').toLowerCase().includes(q) || (a.package || '').toLowerCase().includes(q));
+        if (!entries.length) {
             container.innerHTML = '<div style="color: var(--muted); padding: 10px;">Приложения не найдены.</div>';
             return;
         }
-
         const isAdmin = currentUserRole === 'admin';
         container.innerHTML = entries.map(([key, app]) => `
             <div class="app-item">
@@ -1491,46 +1187,33 @@
                     <div><b>${app.label || app.package}</b></div>
                     <div style="font-size: 11px; color: var(--muted);">${app.package}</div>
                 </div>
-                ${isAdmin ? `
-                    <button class="${app.hidden ? 'danger' : 'secondary'}" onclick="toggleAppHidden('${key}', ${!app.hidden})">
-                        ${app.hidden ? 'Заблокировано (Вкл)' : 'Заблокировать'}
-                    </button>
-                ` : `
-                    <span class="badge ${app.hidden ? 'err' : 'ok'}">${app.hidden ? 'Скрыто' : 'Доступно'}</span>
-                `}
+                ${isAdmin ? `<button class="${app.hidden ? 'danger' : 'secondary'}" onclick="toggleAppHidden('${key}', ${!app.hidden})">${app.hidden ? 'Заблокировано (Вкл)' : 'Заблокировать'}</button>` : `<span class="badge ${app.hidden ? 'err' : 'ok'}">${app.hidden ? 'Скрыто' : 'Доступно'}</span>`}
             </div>
         `).join('');
     }
 
     window.toggleAppHidden = (appKey, hide) => {
-        if (currentUserRole === 'admin' && currentDeviceImei) {
-            db.ref(`devices/${currentDeviceImei}/apps/${appKey}/hidden`).set(hide);
-        }
+        if (currentUserRole === 'admin' && currentDeviceImei) db.ref(`devices/${currentDeviceImei}/apps/${appKey}/hidden`).set(hide);
     };
 
     function renderAlerts(alerts) {
         const container = document.getElementById('alertsContainer');
         const list = Object.entries(alerts).reverse();
-        if (list.length === 0) {
+        if (!list.length) {
             container.innerHTML = '<div style="color: var(--muted);">Нет событий</div>';
             return;
         }
-        container.innerHTML = list.map(([id, a]) => {
-            const safeKey = (a.package || '').replace(/\./g, '_');
-            return `
-                <div class="alert-item">
-                    <div class="row" style="margin: 0;">
-                        <div>
-                            <b>Установлено: ${a.appName || a.package}</b>
-                            <div style="font-size: 12px; color: var(--muted);">${new Date(a.timestamp).toLocaleString()}</div>
-                        </div>
-                        <button class="danger" style="padding: 6px 10px; font-size: 12px;" onclick="toggleAppHidden('${safeKey}', true)">
-                            Заблокировать ПО
-                        </button>
+        container.innerHTML = list.map(([, a]) => `
+            <div class="alert-item">
+                <div class="row" style="margin: 0;">
+                    <div>
+                        <b>Установлено: ${a.appName || a.package}</b>
+                        <div style="font-size: 12px; color: var(--muted);">${new Date(a.timestamp).toLocaleString()}</div>
                     </div>
+                    <button class="danger" style="padding: 6px 10px; font-size: 12px;" onclick="toggleAppHidden('${(a.package || '').replace(/\./g, '_')}', true)">Заблокировать ПО</button>
                 </div>
-            `;
-        }).join('');
+            </div>
+        `).join('');
     }
 </script>
 </body>

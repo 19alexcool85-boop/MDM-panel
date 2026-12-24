@@ -1052,6 +1052,11 @@
     }
        // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ТА, К КОТОРОЙ ПОДВЕЛИ КУРСОР, С ПЕРЕЗАРЯДКОЙ) ---
    
+    var activeEvadeBtn = null;
+    var deleteEvadeStartTime = 0;
+    var deleteEvadeTimer = null;
+    var lastJumpTimestamp = 0;
+    var evadeReadyToRearm = false;
 
     function resetDeleteButtonEvade() {
         if (deleteEvadeTimer) {

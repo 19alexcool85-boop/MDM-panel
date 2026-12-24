@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AVTOOPT — Панель управления</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com" />
     <style>
         :root {
             --bg: #0f172a;
@@ -32,10 +32,11 @@
             font-weight: 600; background: var(--primary); color: white; transition: 0.2s;
         }
         button:hover { opacity: 0.9; }
+        button.primary { background: var(--primary) !important; color: #ffffff !important; }
         button.danger { background: var(--danger); }
         button.success { background: var(--success); }
         button.warning { background: var(--warning); color: #000; }
-        button.secondary { background: var(--border); }
+        button.secondary { background: var(--border); color: var(--text); }
         .hidden { display: none !important; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; }
         .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -89,41 +90,44 @@
             <span id="currentUserEmail" style="color: var(--muted); font-size: 14px;"></span>
         </div>
         <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-            <button id="filterOptBtn" class="secondary admin-only hidden">Устройства ОПТ</button>
-            <button id="filterRetailBtn" class="secondary admin-only hidden">Устройства Розница</button>
+            <button id="filterAllBtn" class="secondary">Список всех устройств</button>
+            <button id="filterRetailBtn" class="secondary admin-only hidden">Устройства розницы</button>
+            <button id="filterOptBtn" class="secondary admin-only hidden">Устройства опта</button>
             <button id="toggleUsersBtn" class="secondary admin-only hidden">Пользователи <span id="pendingBadge" class="badge hidden" style="background:var(--warning);color:#000;margin-left:4px;">0</span></button>
-            <button id="toggleAllDevicesBtn" class="secondary">Список всех устройств</button>
             <select id="deviceSelector" style="margin: 0; min-width: 220px;"></select>
             <button id="logoutBtn" class="secondary">Выйти</button>
         </div>
     </div>
 
+    <!-- ЭКРАН 1: ТОЛЬКО СПИСОК ВСЕХ УСТРОЙСТВ -->
     <div id="allDevicesCard" class="card hidden">
         <div class="row">
-            <h3 style="margin: 0;">Доступные устройства (<span id="allowedDevicesCount">0</span>)</h3>
-            <button class="secondary" onclick="document.getElementById('allDevicesCard')?.classList.add('hidden')">Закрыть список</button>
+            <h3 style="margin: 0;"><span id="devicesListTitle">Список всех устройств</span> (<span id="allowedDevicesCount">0</span>)</h3>
         </div>
         <div id="allDevicesTableContainer"></div>
     </div>
 
+    <!-- ЭКРАН 2: ТОЛЬКО ПОЛЬЗОВАТЕЛИ И ЗАЯВКИ -->
     <div id="adminPanelCard" class="card hidden">
         <div class="row">
             <h3 style="margin: 0;">Управление пользователями и правами доступа</h3>
-            <button class="secondary" onclick="document.getElementById('adminPanelCard')?.classList.add('hidden')">Закрыть</button>
         </div>
         <div id="pendingUsersSection" class="hidden" style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
             <h4 style="margin: 0 0 10px 0; color: var(--warning);">Новые заявки на регистрацию:</h4>
             <div id="pendingUsersList"></div>
         </div>
         <div>
-            <h4 style="margin: 0 0 10px 0; color: var(--muted);">Пользователи с доступом к панели:</h4>
+            <h4 style="margin: 0 0 10px 0; color: var(--muted);">Зарегистрированные пользователи с доступом к панели:</h4>
             <div id="activeUsersList"></div>
         </div>
     </div>
 
+    <!-- СООБЩЕНИЕ ПРИ ПУСТОЙ ГРУППЕ -->
     <div id="noDevicesMsg" class="card hidden">
         <p>Нет доступных устройств в выбранной группе.</p>
     </div>
+
+    <!-- ЭКРАН 3: РАБОЧАЯ ПАНЕЛЬ ВЫБРАННОГО УСТРОЙСТВА (ОПТ / РОЗНИЦА / ВСЕ) -->
     <div id="deviceWorkspace" class="hidden">
         <div class="card">
             <div class="row">
@@ -282,16 +286,17 @@
         </div>
     </div>
 </div>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+
+<script src="https://unpkg.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
 
 <script>
     const firebaseConfig = {
         apiKey: "AIzaSyBZEWV3hXiCZ7TL9ukU9wFhafRdnbixpj4",
         authDomain: "firebaseapp.com",
-        ddatabaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+        databaseURL: "https://firebaseio.com",
         projectId: "avtoopt-5f274",
         storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
@@ -307,6 +312,8 @@
     let currentDeviceImei = null;
     let currentUserRole = 'viewer_opt';
     let adminGroupFilter = 'all';
+    // Режимы отображения страницы: 'device' | 'all_list' | 'users'
+    let currentViewMode = 'device';
     let dashboardInitialized = false;
     let devicesData = {};
     let map = null;
@@ -391,7 +398,7 @@
                 if (isAdmin) {
                     loadPendingUsers();
                 } else {
-                    document.getElementById('adminPanelCard')?.classList.add('hidden');
+                    if (currentViewMode === 'users') currentViewMode = 'device';
                 }
 
                 document.getElementById('deleteDeviceBtn')?.classList.toggle('hidden', !isAdmin);
@@ -401,6 +408,8 @@
 
                 if (!dashboardInitialized) {
                     dashboardInitialized = true;
+                    // При первом входе для админа по умолчанию открываем "Список всех устройств", для наблюдателя — рабочую панель
+                    currentViewMode = isAdmin ? 'all_list' : 'device';
                     initDashboard();
                 } else {
                     refreshDevicesView();
@@ -409,11 +418,7 @@
         });
     });
 
-    // --- ВЫДВИЖНАЯ ПАНЕЛЬ ПОЛЬЗОВАТЕЛЕЙ ---
-    document.getElementById('toggleUsersBtn').onclick = () => {
-        document.getElementById('adminPanelCard')?.classList.toggle('hidden');
-    };
-
+    // --- ПОЛЬЗОВАТЕЛИ И ЗАЯВКИ ---
     function loadPendingUsers() {
         const myUid = auth.currentUser?.uid;
 
@@ -489,26 +494,75 @@
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
 
-    // --- ФИЛЬТРАЦИЯ УСТРОЙСТВ ПО ГРУППАМ ---
-    function toggleAdminFilter(targetGroup) {
-        adminGroupFilter = (adminGroupFilter === targetGroup) ? 'all' : targetGroup;
-
-        const optBtn = document.getElementById('filterOptBtn');
+    // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК И ПОДСВЕТКА КНОПОК ---
+    function updateButtonsHighlight() {
+        const isAdmin = currentUserRole === 'admin';
+        const allBtn = document.getElementById('filterAllBtn');
         const retBtn = document.getElementById('filterRetailBtn');
+        const optBtn = document.getElementById('filterOptBtn');
+        const usersBtn = document.getElementById('toggleUsersBtn');
 
-        if (optBtn) optBtn.className = (adminGroupFilter === 'opt') ? 'primary admin-only' : 'secondary admin-only';
-        if (retBtn) retBtn.className = (adminGroupFilter === 'retail') ? 'primary admin-only' : 'secondary admin-only';
+        // Подсветка "Список всех устройств"
+        if (allBtn) {
+            const isActive = (currentViewMode === 'all_list') || (!isAdmin);
+            allBtn.classList.toggle('primary', isActive);
+            allBtn.classList.toggle('secondary', !isActive);
+        }
 
-        refreshDevicesView();
+        // Подсветка "Устройства розницы"
+        if (retBtn) {
+            const isActive = isAdmin && currentViewMode === 'device' && adminGroupFilter === 'retail';
+            retBtn.classList.toggle('primary', isActive);
+            retBtn.classList.toggle('secondary', !isActive);
+        }
+
+        // Подсветка "Устройства опта"
+        if (optBtn) {
+            const isActive = isAdmin && currentViewMode === 'device' && adminGroupFilter === 'opt';
+            optBtn.classList.toggle('primary', isActive);
+            optBtn.classList.toggle('secondary', !isActive);
+        }
+
+        // Подсветка "Пользователи"
+        if (usersBtn) {
+            const isActive = isAdmin && currentViewMode === 'users';
+            usersBtn.classList.toggle('primary', isActive);
+            usersBtn.classList.toggle('secondary', !isActive);
+        }
     }
 
-    document.getElementById('filterOptBtn').onclick = () => toggleAdminFilter('opt');
-    document.getElementById('filterRetailBtn').onclick = () => toggleAdminFilter('retail');
+    // 1. Кнопка "Список всех устройств" -> показывает ТОЛЬКО список всех устройств (ОПТ, Розница, Общие)
+    document.getElementById('filterAllBtn').onclick = () => {
+        adminGroupFilter = 'all';
+        currentViewMode = 'all_list';
+        refreshDevicesView();
+    };
+
+    // 2. Кнопка "Устройства розницы" -> показывает ТОЛЬКО устройства розницы в панели управления
+    document.getElementById('filterRetailBtn').onclick = () => {
+        adminGroupFilter = 'retail';
+        currentViewMode = 'device';
+        refreshDevicesView();
+    };
+
+    // 3. Кнопка "Устройства опта" -> показывает ТОЛЬКО устройства опта в панели управления
+    document.getElementById('filterOptBtn').onclick = () => {
+        adminGroupFilter = 'opt';
+        currentViewMode = 'device';
+        refreshDevicesView();
+    };
+
+    // 4. Кнопка "Пользователи" -> показывает ТОЛЬКО панель пользователей и заявок
+    document.getElementById('toggleUsersBtn').onclick = () => {
+        currentViewMode = 'users';
+        refreshDevicesView();
+    };
 
     function getAllowedDeviceImeis() {
         return Object.keys(devicesData).filter(imei => {
             const grp = devicesData[imei]?.info?.group || 'common';
             if (currentUserRole === 'admin') {
+                if (currentViewMode === 'all_list') return true;
                 if (adminGroupFilter === 'opt') return grp === 'opt';
                 if (adminGroupFilter === 'retail') return grp === 'retail';
                 return true;
@@ -553,40 +607,68 @@
 
         selector.onchange = (e) => {
             currentDeviceImei = e.target.value;
-            renderCurrentDevice();
+            currentViewMode = 'device';
+            refreshDevicesView();
         };
     }
 
     function refreshDevicesView() {
-        const selector = document.getElementById('deviceSelector');
-        const imeis = getAllowedDeviceImeis();
+        updateButtonsHighlight();
 
-        if (!document.getElementById('allDevicesCard')?.classList.contains('hidden')) {
-            renderAllDevicesList();
-        }
+        const selector = document.getElementById('deviceSelector');
+        const allDevicesCard = document.getElementById('allDevicesCard');
+        const adminPanelCard = document.getElementById('adminPanelCard');
+        const noDevicesMsg = document.getElementById('noDevicesMsg');
+        const deviceWorkspace = document.getElementById('deviceWorkspace');
+
+        const imeis = getAllowedDeviceImeis();
+        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
 
         if (imeis.length === 0) {
-            document.getElementById('noDevicesMsg')?.classList.remove('hidden');
-            document.getElementById('deviceWorkspace')?.classList.add('hidden');
             selector.innerHTML = '<option value="">Нет доступных устройств</option>';
+        } else {
+            if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) {
+                currentDeviceImei = imeis[0];
+            }
+            selector.innerHTML = imeis.map(imei => {
+                const info = devicesData[imei].info || {};
+                const name = info.name || imei;
+                const grp = grpShort[info.group || 'common'] || 'Общая';
+                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
+            }).join('');
+        }
+
+        // РЕЖИМ 1: ТОЛЬКО ПОЛЬЗОВАТЕЛИ
+        if (currentViewMode === 'users' && currentUserRole === 'admin') {
+            adminPanelCard?.classList.remove('hidden');
+            allDevicesCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
             return;
         }
 
-        document.getElementById('noDevicesMsg')?.classList.add('hidden');
-        document.getElementById('deviceWorkspace')?.classList.remove('hidden');
-
-        if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) {
-            currentDeviceImei = imeis[0];
+        // РЕЖИМ 2: ТОЛЬКО СПИСОК ВСЕХ УСТРОЙСТВ
+        if (currentViewMode === 'all_list') {
+            allDevicesCard?.classList.remove('hidden');
+            adminPanelCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            renderAllDevicesList();
+            return;
         }
 
-        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
-        selector.innerHTML = imeis.map(imei => {
-            const info = devicesData[imei].info || {};
-            const name = info.name || imei;
-            const grp = grpShort[info.group || 'common'] || 'Общая';
-            return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
-        }).join('');
+        // РЕЖИМ 3: РАБОЧАЯ ОБЛАСТЬ УСТРОЙСТВА (ОПТ / РОЗНИЦА / ВЫБРАННЫЙ ТЕЛЕФОН)
+        allDevicesCard?.classList.add('hidden');
+        adminPanelCard?.classList.add('hidden');
 
+        if (imeis.length === 0) {
+            noDevicesMsg?.classList.remove('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            return;
+        }
+
+        noDevicesMsg?.classList.add('hidden');
+        deviceWorkspace?.classList.remove('hidden');
         renderCurrentDevice();
     }
 
@@ -698,13 +780,7 @@
         renderAlerts(dev.alerts || {});
     }
 
-    // --- СВОДНЫЙ СПИСОК УСТРОЙСТВ ---
-    document.getElementById('toggleAllDevicesBtn').onclick = () => {
-        const card = document.getElementById('allDevicesCard');
-        card?.classList.toggle('hidden');
-        if (!card?.classList.contains('hidden')) renderAllDevicesList();
-    };
-
+    // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ ---
     function renderAllDevicesList() {
         const imeis = getAllowedDeviceImeis();
         document.getElementById('allowedDevicesCount').innerText = imeis.length;
@@ -722,13 +798,13 @@
             const isOnline = (info.lastSeen || 0) > 0 && (Date.now() - info.lastSeen) < 20 * 60 * 1000;
             const netText = isOnline ? '🟢 Онлайн' : `🔴 Офлайн (${info.lastSeen ? new Date(info.lastSeen).toLocaleString() : 'нет данных'})`;
             return `
-                <div class="row" style="border-bottom:1px solid var(--border); padding:8px 0; margin:0;">
+                <div class="row" style="border-bottom:1px solid var(--border); padding:10px 0; margin:0;">
                     <div>
                         <b>${info.name || 'Без названия'}</b> <span class="badge ok">${grp}</span>
                         <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'} | Батарея: ${info.battery ?? '--'}% | ${isLocked ? 'Заблокирован' : 'Активен'}</div>
                     </div>
                     <div style="display:flex; gap:6px;">
-                        <button class="secondary" style="padding:6px 10px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
+                        <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
                         ${currentUserRole === 'admin' ? `<button class="danger" style="padding:6px 10px; font-size:12px;" onclick="deleteDeviceByImei('${imei}')">Удалить</button>` : ''}
                     </div>
                 </div>
@@ -738,9 +814,12 @@
 
     window.selectDeviceFromList = (imei) => {
         currentDeviceImei = imei;
-        document.getElementById('deviceSelector').value = imei;
-        document.getElementById('allDevicesCard')?.classList.add('hidden');
-        renderCurrentDevice();
+        const grp = devicesData[imei]?.info?.group || 'common';
+        if (currentUserRole === 'admin') {
+            adminGroupFilter = (grp === 'opt' || grp === 'retail') ? grp : 'all';
+        }
+        currentViewMode = 'device';
+        refreshDevicesView();
     };
 
     window.deleteDeviceByImei = (imei) => {

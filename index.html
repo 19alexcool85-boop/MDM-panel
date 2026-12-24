@@ -482,7 +482,15 @@
         L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
             attribution: '&copy; OpenStreetMap contributors'
         }).addTo(map);
-        marker = L.marker([53.3479, 83.7798]).addTo(map);
+        marker = L.circleMarker([53.3479, 83.7798], {
+    radius: 9,
+    fillColor: '#3b82f6',
+    color: '#ffffff',
+    weight: 3,
+    opacity: 1,
+    fillOpacity: 0.9
+}).addTo(map);
+
     }
 
     function initDashboard() {

@@ -52,6 +52,24 @@
             background: rgba(255, 255, 255, 0.04);
             opacity: 1;
         }
+        button.danger-subtle {
+            background: transparent;
+            border: 1px solid rgba(239, 68, 68, 0.22);
+            color: rgba(248, 113, 113, 0.65);
+            padding: 5px 10px;
+            font-size: 11px;
+            font-weight: 500;
+            border-radius: 6px;
+            position: relative;
+            transition: transform 0.14s ease-out, color 0.2s, border-color 0.2s, background 0.2s;
+            user-select: none;
+        }
+        button.danger-subtle:hover {
+            color: #fca5a5;
+            border-color: rgba(239, 68, 68, 0.5);
+            background: rgba(239, 68, 68, 0.08);
+            opacity: 1;
+        }
         .hidden { display: none !important; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
         .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
@@ -116,12 +134,20 @@
         </div>
     </div>
 
-    <!-- ЭКРАН 1: ТОЛЬКО СПИСОК ВСЕХ УСТРОЙСТВ -->
+    <!-- ЭКРАН 1: ТОЛЬКО СПИСОК ВСЕХ УСТРОЙСТВ + КОРЗИНА (10 ДНЕЙ) -->
     <div id="allDevicesCard" class="card hidden">
         <div class="row">
             <h3 style="margin: 0;"><span id="devicesListTitle">Список всех устройств</span> (<span id="allowedDevicesCount">0</span>)</h3>
         </div>
         <div id="allDevicesTableContainer"></div>
+
+        <!-- КОРЗИНА УДАЛЁННЫХ УСТРОЙСТВ (ТОЛЬКО ДЛЯ АДМИНА) -->
+        <div id="deletedDevicesSection" class="admin-only hidden" style="margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--border);">
+            <div class="row" style="margin-bottom: 8px;">
+                <h4 style="margin: 0; color: var(--muted);">Корзина удалённых устройств (хранятся 10 дней): <span id="deletedDevicesCount">0</span></h4>
+            </div>
+            <div id="deletedDevicesContainer"></div>
+        </div>
     </div>
 
     <!-- ЭКРАН 2: ТОЛЬКО ПОЛЬЗОВАТЕЛИ И ЗАЯВКИ -->
@@ -160,15 +186,19 @@
                     <div id="devLastSeen" style="color: var(--muted); font-size: 12px; margin-top: 4px;">Сигнал: -</div>
                 </div>
             </div>
-            <div class="row control-only" style="margin-bottom: 0; margin-top: 12px;">
-                <input type="text" id="renameDeviceInput" placeholder="Новое имя устройства" style="margin: 0; max-width: 260px;">
-                <button id="renameDeviceBtn" class="secondary">Переименовать</button>
-                <select id="deviceGroupSelect" style="margin: 0; max-width: 180px;">
-                    <option value="common">Группа: Общая</option>
-                    <option value="opt">Группа: ОПТ</option>
-                    <option value="retail">Группа: Розница</option>
-                </select>
-                <button id="deleteDeviceBtn" class="danger hidden">Удалить устройство</button>
+            <div class="row control-only" style="margin-bottom: 0; margin-top: 12px; justify-content: space-between;">
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+                    <input type="text" id="renameDeviceInput" placeholder="Новое имя устройства" style="margin: 0; width: 240px;">
+                    <button id="renameDeviceBtn" class="secondary">Переименовать</button>
+                    <select id="deviceGroupSelect" style="margin: 0; width: 180px;">
+                        <option value="common">Группа: Общая</option>
+                        <option value="opt">Группа: ОПТ</option>
+                        <option value="retail">Группа: Розница</option>
+                    </select>
+                </div>
+                <div style="position: relative; padding: 6px;">
+                    <button id="deleteDeviceBtn" class="danger-subtle hidden">Удалить устройство</button>
+                </div>
             </div>
         </div>
 
@@ -304,11 +334,10 @@
     </div>
 </div>
 
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-
+<script src="https://unpkg.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
 
 <script>
     const firebaseConfig = {
@@ -316,7 +345,7 @@
         authDomain: "firebaseapp.com",
         databaseURL: "https://firebaseio.com",
         projectId: "avtoopt-5f274",
-        databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+        storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
         appId: "1:428077478315:web:045fc68721280a8db462ee",
         measurementId: "G-RW1EZL6NSP"
@@ -326,6 +355,8 @@
     const auth = firebase.auth();
     const db = firebase.database();
 
+    const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
+
     let isRegisterMode = false;
     let currentDeviceImei = null;
     let currentUserRole = 'viewer_opt';
@@ -333,8 +364,13 @@
     let currentViewMode = 'device';
     let dashboardInitialized = false;
     let devicesData = {};
+    let deletedDevicesData = {};
     let map = null;
     let marker = null;
+
+    // Переменные для убегающей кнопки удаления
+    let deleteEvadeStartTime = 0;
+    let deleteEvadeTimer = null;
 
     const authSection = document.getElementById('authSection');
     const pendingSection = document.getElementById('pendingSection');
@@ -613,6 +649,28 @@
             refreshDevicesView();
         });
 
+        // Слушаем корзину удалённых устройств и очищаем записи старше 10 дней
+        db.ref('deleted_devices').on('value', snap => {
+            const rawDeleted = snap.val() || {};
+            const now = Date.now();
+            deletedDevicesData = {};
+
+            Object.entries(rawDeleted).forEach(([imei, item]) => {
+                const deletedAt = item.deletedAt || 0;
+                if (deletedAt > 0 && (now - deletedAt) > TEN_DAYS_MS) {
+                    if (currentUserRole === 'admin') {
+                        db.ref(`deleted_devices/${imei}`).remove();
+                    }
+                } else {
+                    deletedDevicesData[imei] = item;
+                }
+            });
+
+            if (currentViewMode === 'all_list') {
+                renderDeletedDevicesList();
+            }
+        });
+
         selector.onchange = (e) => {
             currentDeviceImei = e.target.value;
             currentViewMode = 'device';
@@ -663,6 +721,7 @@
             noDevicesMsg?.classList.add('hidden');
             deviceWorkspace?.classList.add('hidden');
             renderAllDevicesList();
+            renderDeletedDevicesList();
             return;
         }
 
@@ -688,6 +747,9 @@
     function renderCurrentDevice() {
         const dev = devicesData[currentDeviceImei];
         if (!dev) return;
+
+        // Сбрасываем убегающую кнопку при переключении устройства
+        resetDeleteButtonEvade();
 
         const info = dev.info || {};
         const policies = dev.policies || {};
@@ -789,6 +851,51 @@
         renderAlerts(dev.alerts || {});
     }
 
+    // --- ЛОГИКА УБЕГАЮЩЕЙ КНОПКИ УДАЛЕНИЯ (5 СЕКУНД) ---
+    function resetDeleteButtonEvade() {
+        deleteEvadeStartTime = 0;
+        if (deleteEvadeTimer) {
+            clearInterval(deleteEvadeTimer);
+            deleteEvadeTimer = null;
+        }
+        const btn = document.getElementById('deleteDeviceBtn');
+        if (btn) {
+            btn.style.transform = 'translate(0px, 0px)';
+            btn.innerText = 'Удалить устройство';
+        }
+    }
+
+    const delBtn = document.getElementById('deleteDeviceBtn');
+    if (delBtn) {
+        delBtn.onmouseenter = () => {
+            if (currentUserRole !== 'admin') return;
+            const now = Date.now();
+            if (deleteEvadeStartTime === 0) {
+                deleteEvadeStartTime = now;
+                deleteEvadeTimer = setInterval(() => {
+                    const left = Math.ceil((5000 - (Date.now() - deleteEvadeStartTime)) / 1000);
+                    if (left <= 0) {
+                        clearInterval(deleteEvadeTimer);
+                        deleteEvadeTimer = null;
+                        delBtn.style.transform = 'translate(0px, 0px)';
+                        delBtn.innerText = 'Удалить устройство';
+                    } else {
+                        delBtn.innerText = `Удалить (${left}с)...`;
+                    }
+                }, 200);
+            }
+
+            if ((now - deleteEvadeStartTime) < 5000) {
+                const offsetX = (Math.random() > 0.5 ? -1 : 1) * (60 + Math.floor(Math.random() * 90));
+                const offsetY = (Math.random() > 0.5 ? -1 : 1) * (12 + Math.floor(Math.random() * 18));
+                delBtn.style.transform = `translate(${offsetX}px, ${offsetY}px)`;
+            } else {
+                delBtn.style.transform = 'translate(0px, 0px)';
+                delBtn.innerText = 'Удалить устройство';
+            }
+        };
+    }
+
     // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ ---
     function renderAllDevicesList() {
         const imeis = getAllowedDeviceImeis();
@@ -812,9 +919,49 @@
                         <b>${info.name || 'Без названия'}</b> <span class="badge ok">${grp}</span>
                         <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'} | Батарея: ${info.battery ?? '--'}% | ${isLocked ? 'Заблокирован' : 'Активен'}</div>
                     </div>
-                    <div style="display:flex; gap:6px;">
+                    <div style="display:flex; gap:8px; align-items:center;">
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
-                        ${currentUserRole === 'admin' ? `<button class="danger" style="padding:6px 10px; font-size:12px;" onclick="deleteDeviceByImei('${imei}')">Удалить</button>` : ''}
+                        ${currentUserRole === 'admin' ? `<button class="danger-subtle" onclick="deleteDeviceByImei('${imei}')">Удалить</button>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // --- КОРЗИНА (10 ДНЕЙ) И ВОССТАНОВЛЕНИЕ ---
+    function renderDeletedDevicesList() {
+        const container = document.getElementById('deletedDevicesContainer');
+        const countEl = document.getElementById('deletedDevicesCount');
+        if (!container || currentUserRole !== 'admin') return;
+
+        const entries = Object.entries(deletedDevicesData);
+        if (countEl) countEl.innerText = entries.length;
+
+        if (entries.length === 0) {
+            container.innerHTML = '<p style="color:var(--muted); font-size:13px; margin:0;">Корзина пуста.</p>';
+            return;
+        }
+
+        const grpNames = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
+        const now = Date.now();
+
+        container.innerHTML = entries.map(([imei, item]) => {
+            const devData = item.data || {};
+            const info = devData.info || {};
+            const grp = grpNames[info.group || 'common'] || 'Общая';
+            const deletedAt = item.deletedAt || now;
+            const msLeft = Math.max(0, TEN_DAYS_MS - (now - deletedAt));
+            const daysLeft = Math.ceil(msLeft / (24 * 60 * 60 * 1000));
+
+            return `
+                <div class="row" style="border-bottom:1px solid var(--border); padding:10px 0; margin:0; opacity: 0.85;">
+                    <div>
+                        <b>${info.name || 'Без названия'}</b> <span class="badge">${grp}</span>
+                        <span class="badge err" style="margin-left:4px;">Удалится через ${daysLeft} дн.</span>
+                        <div style="font-size:12px; color:var(--muted);">IMEI: ${imei} | ${info.model || '-'} | Удалено: ${new Date(deletedAt).toLocaleString()}</div>
+                    </div>
+                    <div style="display:flex; gap:8px; align-items:center;">
+                        <button class="success" style="padding:6px 12px; font-size:12px;" onclick="restoreDeviceByImei('${imei}')">Восстановить</button>
                     </div>
                 </div>
             `;
@@ -831,12 +978,61 @@
         refreshDevicesView();
     };
 
-    window.deleteDeviceByImei = (imei) => {
+    window.deleteDeviceByImei = async (imei) => {
         if (currentUserRole !== 'admin') return;
-        const name = devicesData[imei]?.info?.name || imei;
-        if (confirm(`Точно удалить устройство "${name}" (${imei})?`)) {
-            db.ref(`devices/${imei}`).remove();
-            if (currentDeviceImei === imei) currentDeviceImei = null;
+        const devSnapshot = devicesData[imei];
+        if (!devSnapshot) return;
+
+        // Если на кнопке в карточке ещё не истекли 5 секунд — блокируем клик
+        if (imei === currentDeviceImei && deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) < 5000) {
+            return;
+        }
+
+        const name = devSnapshot.info?.name || 'Без названия';
+        const last4 = String(imei).slice(-4).toLowerCase();
+        const userInput = prompt(
+            `Подтверждение удаления устройства "${name}" (IMEI/ID: ${imei}).\n` +
+            `Устройство будет перемещено в Корзину на 10 дней с возможностью восстановления.\n\n` +
+            `Для подтверждения введите последние 4 символа IMEI/ID:`
+        );
+
+        if (userInput === null) return;
+        if (userInput.trim().toLowerCase() !== last4) {
+            alert('Неверные символы! Удаление отменено.');
+            return;
+        }
+
+        try {
+            // Сохраняем полную копию данных устройства в корзину на 10 дней
+            await db.ref(`deleted_devices/${imei}`).set({
+                deletedAt: Date.now(),
+                deletedBy: auth.currentUser?.email || 'admin',
+                data: devSnapshot
+            });
+            await db.ref(`devices/${imei}`).remove();
+
+            if (currentDeviceImei === imei) {
+                currentDeviceImei = null;
+                currentViewMode = 'all_list';
+            }
+            alert(`Устройство "${name}" перемещено в Корзину на 10 дней.`);
+        } catch (err) {
+            alert('Ошибка при удалении: ' + err.message);
+        }
+    };
+
+    window.restoreDeviceByImei = async (imei) => {
+        if (currentUserRole !== 'admin') return;
+        const item = deletedDevicesData[imei];
+        if (!item || !item.data) return;
+
+        const name = item.data.info?.name || imei;
+        try {
+            await db.ref(`devices/${imei}`).set(item.data);
+            await db.ref(`deleted_devices/${imei}`).remove();
+            alert(`Устройство "${name}" успешно восстановлено со всеми настройками!`);
+        } catch (err) {
+            alert('Ошибка при восстановлении: ' + err.message);
         }
     };
 

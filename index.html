@@ -1050,29 +1050,43 @@
         renderAppsList(dev.apps || {});
         renderAlerts(dev.alerts || {});
     }
+       // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ТА, К КОТОРОЙ ПОДВЕЛИ КУРСОР, С ПЕРЕЗАРЯДКОЙ) ---
+    let activeEvadeBtn = null;
+    let deleteEvadeStartTime = 0;
+    let deleteEvadeTimer = null;
+    let lastJumpTimestamp = 0;
+    let evadeReadyToRearm = false;
+
     function resetDeleteButtonEvade() {
-        deleteEvadeStartTime = 0;
-        lastJumpTimestamp = 0;
         if (deleteEvadeTimer) {
             clearInterval(deleteEvadeTimer);
             deleteEvadeTimer = null;
         }
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (btn) {
-            btn.classList.remove('panicking');
-            btn.style.left = '';
-            btn.style.top = '';
-            btn.innerText = 'Удалить устройство';
+        if (activeEvadeBtn) {
+            activeEvadeBtn.classList.remove('panicking');
+            activeEvadeBtn.style.left = '';
+            activeEvadeBtn.style.top = '';
         }
+        activeEvadeBtn = null;
+        deleteEvadeStartTime = 0;
+        lastJumpTimestamp = 0;
+        evadeReadyToRearm = false;
     }
 
-    function jumpDeleteButtonAway(mouseX, mouseY) {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
+    function jumpDeleteButtonAway(btn, mouseX, mouseY) {
+        if (!btn || currentUserRole !== 'admin') return;
+
+        // Если до этого убегала другая кнопка — возвращаем её на место
+        if (activeEvadeBtn && activeEvadeBtn !== btn) {
+            resetDeleteButtonEvade();
+        }
 
         const now = Date.now();
         if (deleteEvadeStartTime === 0) {
+            activeEvadeBtn = btn;
             deleteEvadeStartTime = now;
+            evadeReadyToRearm = false;
+
             const rect = btn.getBoundingClientRect();
             btn.classList.add('panicking');
             btn.style.left = `${rect.left}px`;
@@ -1093,7 +1107,7 @@
         if (now - lastJumpTimestamp < 90) return;
         lastJumpTimestamp = now;
 
-        const btnW = btn.offsetWidth || 140;
+        const btnW = btn.offsetWidth || 120;
         const btnH = btn.offsetHeight || 30;
         const pad = 24;
         const maxX = Math.max(pad + 10, window.innerWidth - btnW - pad);
@@ -1116,19 +1130,44 @@
         btn.style.top = `${Math.round(nextY)}px`;
     }
 
-    const delBtn = document.getElementById('deleteDeviceBtn');
-    if (delBtn) {
-        delBtn.addEventListener('mouseenter', (e) => jumpDeleteButtonAway(e.clientX, e.clientY));
-    }
-
     document.addEventListener('mousemove', (e) => {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || btn.classList.contains('hidden') || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
-        if (deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) return;
+        if (currentUserRole !== 'admin') return;
 
-        const rect = btn.getBoundingClientRect();
-        const distance = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
-        if (distance < 120) jumpDeleteButtonAway(e.clientX, e.clientY);
+        // Если 5 секунд паники уже прошли для активной кнопки:
+        if (activeEvadeBtn && deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) {
+            const rect = activeEvadeBtn.getBoundingClientRect();
+            const distToActive = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+            // Как только курсор увели дальше 160px — взводим защиту заново
+            if (distToActive > 160) {
+                resetDeleteButtonEvade();
+            }
+            return;
+        }
+
+        // Если кнопка уже в процессе убегания — продолжаем отпрыгивать от курсора
+        if (activeEvadeBtn && deleteEvadeStartTime > 0) {
+            const rect = activeEvadeBtn.getBoundingClientRect();
+            const dist = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+            if (dist < 120) {
+                jumpDeleteButtonAway(activeEvadeBtn, e.clientX, e.clientY);
+            }
+            return;
+        }
+
+        // Ищем кнопку удаления, к которой курсор подошёл ближе 100px
+        const selector = (currentViewMode === 'device') ? '#deleteDeviceBtn' : (currentViewMode === 'all_list' ? '.list-delete-btn' : '');
+        if (!selector) return;
+
+        const candidates = document.querySelectorAll(selector);
+        for (const btn of candidates) {
+            if (btn.classList.contains('hidden') || btn.offsetParent === null) continue;
+            const rect = btn.getBoundingClientRect();
+            const dist = Math.hypot(e.clientX - (rect.left + rect.width / 2), e.clientY - (rect.top + rect.height / 2));
+            if (dist < 100) {
+                jumpDeleteButtonAway(btn, e.clientX, e.clientY);
+                break;
+            }
+        }
     });
 
     function renderAllDevicesList() {
@@ -1206,12 +1245,13 @@
                             </button>
                         ` : ''}
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
-                        ${currentUserRole === 'admin' ? `<button class="danger-subtle" onclick="deleteDeviceByImei('${imei}', true)">Удалить</button>` : ''}
+                        ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
                     </div>
                 </div>
             `;
         }).join('');
     }
+
 
     window.quickToggleLock = (imei, newState) => {
         if (currentUserRole !== 'admin') return;
@@ -1307,6 +1347,9 @@
         } catch (err) {
             alert('Ошибка при удалении: ' + err.message);
         }
+    };
+    document.getElementById('deleteDeviceBtn').onclick = function() {
+        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, this);
     };
 
     window.restoreDeviceByImei = async (imei) => {

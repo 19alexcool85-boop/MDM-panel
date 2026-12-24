@@ -1153,6 +1153,10 @@
         // Ищем кнопку удаления, к которой курсор подошёл ближе 100px
         const selector = (currentViewMode === 'device') ? '#deleteDeviceBtn' : (currentViewMode === 'all_list' ? '.list-delete-btn' : '');
         if (!selector) return;
+    let activeEvadeBtn = null;
+    let deleteEvadeStartTime = 0;
+    let deleteEvadeTimer = null;
+    let lastJumpTimestamp = 0;
 
         const candidates = document.querySelectorAll(selector);
         for (const btn of candidates) {

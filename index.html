@@ -89,6 +89,7 @@
         </div>
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
             <button id="toggleAllDevicesBtn" class="secondary">Список всех устройств</button>
+            <button id="toggleUsersBtn" class="secondary hidden">Пользователи <span id="pendingBadge" class="badge hidden" style="background:var(--warning);color:#000;margin-left:4px;">0</span></button>
             <select id="deviceSelector" style="margin: 0; min-width: 240px;"></select>
             <button id="logoutBtn" class="secondary">Выйти</button>
         </div>
@@ -103,7 +104,10 @@
     </div>
 
     <div id="adminPanelCard" class="card hidden">
-        <h3>Управление пользователями и правами доступа</h3>
+        <div class="row">
+    <h3 style="margin: 0;">Управление пользователями и правами доступа</h3>
+    <button class="secondary" onclick="document.getElementById('adminPanelCard')?.classList.add('hidden')">Закрыть</button>
+</div>
         <div id="pendingUsersSection" class="hidden" style="margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);">
             <h4 style="margin: 0 0 10px 0; color: var(--warning);">Новые заявки на регистрацию:</h4>
             <div id="pendingUsersList"></div>
@@ -375,16 +379,16 @@
                 const isAdmin = currentUserRole === 'admin';
                 const isViewer = !isAdmin;
 
-                if (isAdmin) {
-                    loadPendingUsers();
-                } else {
-                    document.getElementById('adminPanelCard')?.classList.add('hidden');
-                }
+                document.getElementById('toggleUsersBtn')?.classList.toggle('hidden', !isAdmin);
+if (isAdmin) {
+    loadPendingUsers();
+} else {
+    document.getElementById('adminPanelCard')?.classList.add('hidden');
+}
 
-                document.getElementById('deleteDeviceBtn')?.classList.toggle('hidden', !isAdmin);
-                document.querySelectorAll('.control-only').forEach(el => {
-                    el.classList.toggle('hidden', isViewer);
-                });
+document.getElementById('toggleUsersBtn').onclick = () => {
+    document.getElementById('adminPanelCard')?.classList.toggle('hidden');
+};
 
                 if (!dashboardInitialized) {
                     dashboardInitialized = true;
@@ -398,9 +402,7 @@
 
     function loadPendingUsers() {
         const myUid = auth.currentUser?.uid;
-        document.getElementById('adminPanelCard')?.classList.remove('hidden');
-
-        db.ref('users').on('value', snap => {
+            db.ref('users').on('value', snap => {
             const users = snap.val() || {};
             const pendingContainer = document.getElementById('pendingUsersList');
             const activeContainer = document.getElementById('activeUsersList');
@@ -451,6 +453,13 @@
             });
 
             document.getElementById('pendingUsersSection')?.classList.toggle('hidden', !hasPending);
+                const pendingCount = Object.values(users).filter(u => !u.approved).length;
+const badge = document.getElementById('pendingBadge');
+if (badge) {
+    badge.innerText = pendingCount;
+    badge.classList.toggle('hidden', pendingCount === 0);
+}
+
         });
     }
 

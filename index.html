@@ -452,7 +452,7 @@
     let fleetMap = null;
     let fleetMarkersLayer = null;
 
-    let deleteEvadeStartTime = 0;
+    
     let deleteEvadeTimer = null;
     let lastJumpTimestamp = 0;
 
@@ -1051,11 +1051,7 @@
         renderAlerts(dev.alerts || {});
     }
        // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ТА, К КОТОРОЙ ПОДВЕЛИ КУРСОР, С ПЕРЕЗАРЯДКОЙ) ---
-    let activeEvadeBtn = null;
-    let deleteEvadeStartTime = 0;
-    let deleteEvadeTimer = null;
-    let lastJumpTimestamp = 0;
-    let evadeReadyToRearm = false;
+   
 
     function resetDeleteButtonEvade() {
         if (deleteEvadeTimer) {

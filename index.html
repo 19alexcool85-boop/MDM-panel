@@ -90,6 +90,8 @@
         <div style="display: flex; gap: 10px; flex-wrap: wrap;">
             <button id="toggleAllDevicesBtn" class="secondary">Список всех устройств</button>
             <button id="toggleUsersBtn" class="secondary hidden">Пользователи <span id="pendingBadge" class="badge hidden" style="background:var(--warning);color:#000;margin-left:4px;">0</span></button>
+            <button id="filterOptBtn" class="secondary admin-only hidden">Устройства ОПТ</button>
+            <button id="filterRetailBtn" class="secondary admin-only hidden">Устройства Розница</button>
             <select id="deviceSelector" style="margin: 0; min-width: 240px;"></select>
             <button id="logoutBtn" class="secondary">Выйти</button>
         </div>
@@ -302,6 +304,7 @@
     let isRegisterMode = false;
     let currentDeviceImei = null;
     let currentUserRole = 'viewer_opt';
+    let adminGroupFilter = 'all'; // 'all', 'opt', 'retail'
     let dashboardInitialized = false;
     let devicesData = {};
     let map = null;
@@ -380,6 +383,10 @@
                 const isViewer = !isAdmin;
 
                 document.getElementById('toggleUsersBtn')?.classList.toggle('hidden', !isAdmin);
+                document.querySelectorAll('.admin-only').forEach(el => {
+    el.classList.toggle('hidden', !isAdmin);
+});
+
 if (isAdmin) {
     loadPendingUsers();
 } else {
@@ -474,16 +481,21 @@ if (badge) {
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
 
-    function getAllowedDeviceImeis() {
-        return Object.keys(devicesData).filter(imei => {
-            const grp = devicesData[imei]?.info?.group || 'common';
-            if (currentUserRole === 'admin') return true;
-            if (currentUserRole === 'viewer_opt') return grp === 'opt';
-            if (currentUserRole === 'viewer_retail') return grp === 'retail';
-            return false;
-        });
-    }
+   function getAllowedDeviceImeis() {
+    return Object.keys(devicesData).filter(imei => {
+        const grp = devicesData[imei]?.info?.group || 'common';
+        if (currentUserRole === 'admin') {
+            if (adminGroupFilter === 'opt') return grp === 'opt';
+            if (adminGroupFilter === 'retail') return grp === 'retail';
+            return true;
+        }
+        if (currentUserRole === 'viewer_opt') return grp === 'opt';
+        if (currentUserRole === 'viewer_retail') return grp === 'retail';
+        return false;
+    });
+}
 
+    
     function initMap() {
         if (map) return;
         map = L.map('map').setView([53.3479, 83.7798], 13);
@@ -636,6 +648,20 @@ if (badge) {
         card?.classList.toggle('hidden');
         if (!card?.classList.contains('hidden')) renderAllDevicesList();
     };
+function toggleAdminFilter(targetGroup) {
+    adminGroupFilter = (adminGroupFilter === targetGroup) ? 'all' : targetGroup;
+    
+    const optBtn = document.getElementById('filterOptBtn');
+    const retBtn = document.getElementById('filterRetailBtn');
+    
+    if (optBtn) optBtn.className = (adminGroupFilter === 'opt') ? 'primary admin-only' : 'secondary admin-only';
+    if (retBtn) retBtn.className = (adminGroupFilter === 'retail') ? 'primary admin-only' : 'secondary admin-only';
+    
+    refreshDevicesView();
+}
+
+document.getElementById('filterOptBtn').onclick = () => toggleAdminFilter('opt');
+document.getElementById('filterRetailBtn').onclick = () => toggleAdminFilter('retail');
 
     function renderAllDevicesList() {
         const imeis = getAllowedDeviceImeis();

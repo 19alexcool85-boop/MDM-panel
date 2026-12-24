@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AVTOOPT — Панель управления</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://w3.org viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛡️</text></svg>">
-    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com" />
     <style>
         :root {
             --bg: #0f172a;
@@ -79,11 +79,23 @@
         }
         .hidden { display: none !important; }
         .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 20px; }
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
+        .kpi-card {
+            background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+        .kpi-title { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 6px; }
+        .kpi-value { font-size: 28px; font-weight: 700; line-height: 1.1; }
+        .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 6px; }
+        .chip-btn { padding: 6px 12px; font-size: 12px; border-radius: 20px; background: var(--bg); border: 1px solid var(--border); color: var(--muted); }
+        .chip-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; }
         .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-        #map { height: 340px; width: 100%; border-radius: 8px; z-index: 1; position: relative; overflow: hidden; }
-        .badge { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; }
+        #map, #fleetMap { height: 340px; width: 100%; border-radius: 8px; z-index: 1; position: relative; overflow: hidden; }
+        .badge { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: bold; display: inline-block; }
         .badge.ok { background: rgba(34, 197, 94, 0.2); color: var(--success); }
         .badge.err { background: rgba(239, 68, 68, 0.2); color: var(--danger); }
+        .badge.warn { background: rgba(245, 158, 11, 0.2); color: var(--warning); }
+        .badge.info { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
         .app-list { max-height: 300px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
         .app-item { display: flex; justify-content: space-between; align-items: center; padding: 8px; border-bottom: 1px solid var(--border); gap: 8px; }
         .app-item:last-child { border-bottom: none; }
@@ -99,6 +111,11 @@
         }
         .cb-title { font-weight: 600; display: block; }
         .cb-desc { font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
+        .fleet-tooltip {
+            background: #0f172a; color: #f8fafc; border: 1px solid #334155;
+            border-radius: 6px; padding: 2px 6px; font-size: 11px; font-weight: 600; box-shadow: 0 2px 6px rgba(0,0,0,0.4);
+        }
+        .fleet-tooltip::before { display: none; }
     </style>
 </head>
 <body>
@@ -141,19 +158,80 @@
         </div>
     </div>
 
-    <!-- ЭКРАН 1: ТОЛЬКО СПИСОК ВСЕХ УСТРОЙСТВ + КОРЗИНА (10 ДНЕЙ) -->
-    <div id="allDevicesCard" class="card hidden">
-        <div class="row">
-            <h3 style="margin: 0;"><span id="devicesListTitle">Список всех устройств</span> (<span id="allowedDevicesCount">0</span>)</h3>
-        </div>
-        <div id="allDevicesTableContainer"></div>
-
-        <!-- КОРЗИНА УДАЛЁННЫХ УСТРОЙСТВ (ТОЛЬКО ДЛЯ АДМИНА) -->
-        <div id="deletedDevicesSection" class="admin-only hidden" style="margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--border);">
-            <div class="row" style="margin-bottom: 8px;">
-                <h4 style="margin: 0; color: var(--muted);">Корзина удалённых устройств (хранятся 10 дней): <span id="deletedDevicesCount">0</span></h4>
+    <!-- ЭКРАН 1: ГЛАВНАЯ СТРАНИЦА (KPI + ОБЩАЯ КАРТА + ПОИСК/ФИЛЬТРЫ + СПИСОК + ЖУРНАЛ + КОРЗИНА) -->
+    <div id="allDevicesCard" class="hidden">
+        <div class="kpi-grid">
+            <div class="kpi-card">
+                <div class="kpi-title">Всего устройств</div>
+                <div class="kpi-value" id="kpiTotal">0</div>
+                <div class="kpi-sub" id="kpiGroupsBreakdown">ОПТ: 0 | Розница: 0 | Общие: 0</div>
             </div>
-            <div id="deletedDevicesContainer"></div>
+            <div class="kpi-card">
+                <div class="kpi-title">Онлайн сейчас</div>
+                <div class="kpi-value" style="color: var(--success);" id="kpiOnline">0</div>
+                <div class="kpi-sub">Сигнал за последние 20 мин</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-title">Офлайн</div>
+                <div class="kpi-value" style="color: var(--danger);" id="kpiOffline">0</div>
+                <div class="kpi-sub">Нет связи более 20 мин</div>
+            </div>
+            <div class="kpi-card">
+                <div class="kpi-title">Требуют внимания</div>
+                <div class="kpi-value" style="color: var(--warning);" id="kpiAttention">0</div>
+                <div class="kpi-sub" id="kpiAttentionSub">Заблокировано: 0 | Заряд &lt;20%: 0</div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="row">
+                <div>
+                    <h3 style="margin: 0;">Общая карта устройств</h3>
+                    <span style="font-size: 12px; color: var(--muted);">
+                        <span style="color:#3b82f6;">●</span> ОПТ &nbsp;&nbsp;
+                        <span style="color:#22c55e;">●</span> Розница &nbsp;&nbsp;
+                        <span style="color:#94a3b8;">●</span> Общая
+                    </span>
+                </div>
+                <span id="fleetMapCount" class="badge info">На карте: 0</span>
+            </div>
+            <div id="fleetMap"></div>
+        </div>
+
+        <div class="card">
+            <div class="row">
+                <h3 style="margin: 0;"><span id="devicesListTitle">Список всех устройств</span> (<span id="allowedDevicesCount">0</span>)</h3>
+            </div>
+
+            <div class="row" style="gap: 8px; margin-bottom: 14px;">
+                <input type="text" id="fleetSearchInput" placeholder="Поиск по имени сотрудника, IMEI или модели..." style="margin: 0; max-width: 340px;">
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;" id="fleetFilterChips">
+                    <button class="chip-btn active" data-filter="all">Все</button>
+                    <button class="chip-btn" data-filter="online">🟢 Онлайн</button>
+                    <button class="chip-btn" data-filter="offline">🔴 Офлайн</button>
+                    <button class="chip-btn" data-filter="locked">🔒 Заблокированы</button>
+                    <button class="chip-btn" data-filter="low_bat">🪫 Заряд &lt;20%</button>
+                </div>
+            </div>
+
+            <div id="allDevicesTableContainer"></div>
+
+            <div id="deletedDevicesSection" class="admin-only hidden" style="margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--border);">
+                <div class="row" style="margin-bottom: 8px;">
+                    <h4 style="margin: 0; color: var(--muted);">Корзина удалённых устройств (хранятся 10 дней): <span id="deletedDevicesCount">0</span></h4>
+                </div>
+                <div id="deletedDevicesContainer"></div>
+            </div>
+        </div>
+
+        <div class="card admin-only hidden">
+            <div class="row">
+                <h3 style="margin: 0;">Последние события безопасности (все устройства)</h3>
+                <span style="font-size: 12px; color: var(--muted);">Попытки установки ПО</span>
+            </div>
+            <div id="globalAlertsContainer" style="max-height: 260px; overflow-y: auto;">
+                <div style="color: var(--muted); font-size: 13px;">Событий пока нет</div>
+            </div>
         </div>
     </div>
 
@@ -340,18 +418,16 @@
         </div>
     </div>
 </div>
-
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
-
+<script src="https://unpkg.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
+<script src="https://gstatic.com"></script>
 
 <script>
     const firebaseConfig = {
         apiKey: "AIzaSyBZEWV3hXiCZ7TL9ukU9wFhafRdnbixpj4",
         authDomain: "firebaseapp.com",
-                databaseURL: "https://avtoopt-5f274-default-rtdb.firebaseio.com/",
+        databaseURL: "https://firebaseio.com",
         projectId: "avtoopt-5f274",
         storageBucket: "avtoopt-5f274.firebasestorage.app",
         messagingSenderId: "428077478315",
@@ -370,13 +446,18 @@
     let currentUserRole = 'viewer_opt';
     let adminGroupFilter = 'all';
     let currentViewMode = 'device';
+    let fleetStatusFilter = 'all';
     let dashboardInitialized = false;
     let devicesData = {};
     let deletedDevicesData = {};
     let map = null;
     let marker = null;
+    let fleetMap = null;
+    let fleetMarkersLayer = null;
 
-    const evadeStates = new WeakMap();
+    let deleteEvadeStartTime = 0;
+    let deleteEvadeTimer = null;
+    let lastJumpTimestamp = 0;
 
     const authSection = document.getElementById('authSection');
     const pendingSection = document.getElementById('pendingSection');
@@ -476,7 +557,6 @@
         });
     });
 
-    // --- ПОЛЬЗОВАТЕЛИ И ЗАЯВКИ ---
     function loadPendingUsers() {
         const myUid = auth.currentUser?.uid;
 
@@ -551,7 +631,7 @@
     window.rejectUser = (uid) => {
         if (confirm('Удалить заявку?')) db.ref(`users/${uid}`).remove();
     };
-    // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК И ПОДСВЕТКА КНОПОК ---
+
     function updateButtonsHighlight() {
         const isAdmin = currentUserRole === 'admin';
         const allBtn = document.getElementById('filterAllBtn');
@@ -624,7 +704,6 @@
         });
     }
 
-    // --- КАРТА И ОБНОВЛЕНИЕ УСТРОЙСТВ ---
     function initMap() {
         if (map || typeof L === 'undefined') return;
         map = L.map('map').setView([53.3479, 83.7798], 13);
@@ -642,337 +721,130 @@
         }).addTo(map);
     }
 
-    function initDashboard() {
-        initMap();
-        const selector = document.getElementById('deviceSelector');
-
-        db.ref('devices').on('value', snap => {
-            devicesData = snap.val() || {};
-            Object.entries(devicesData).forEach(([imei, d]) => {
-                if (!d.info || !d.info.group) {
-                    db.ref(`devices/${imei}/info/group`).set('common');
-                }
-            });
-            refreshDevicesView();
-        });
-
-        db.ref('deleted_devices').on('value', snap => {
-            const rawDeleted = snap.val() || {};
-            const now = Date.now();
-            deletedDevicesData = {};
-
-            Object.entries(rawDeleted).forEach(([imei, item]) => {
-                const deletedAt = item.deletedAt || 0;
-                if (deletedAt > 0 && (now - deletedAt) > TEN_DAYS_MS) {
-                    if (currentUserRole === 'admin') {
-                        db.ref(`deleted_devices/${imei}`).remove();
-                    }
-                } else {
-                    deletedDevicesData[imei] = item;
-                }
-            });
-
-            if (currentViewMode === 'all_list') {
-                renderDeletedDevicesList();
-            }
-        });
-
-        selector.onchange = (e) => {
-            currentDeviceImei = e.target.value;
-            currentViewMode = 'device';
-            refreshDevicesView();
-        };
+    function initFleetMap() {
+        if (fleetMap || typeof L === 'undefined') return;
+        fleetMap = L.map('fleetMap').setView([53.3479, 83.7798], 12);
+        fleetMap.attributionControl.setPrefix('<b>AvtoOpt Барнаул</b>');
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+            attribution: '&copy; OpenStreetMap contributors'
+        }).addTo(fleetMap);
+        fleetMarkersLayer = L.layerGroup().addTo(fleetMap);
     }
 
-    function refreshDevicesView() {
-        updateButtonsHighlight();
-
-        const selector = document.getElementById('deviceSelector');
-        const allDevicesCard = document.getElementById('allDevicesCard');
-        const adminPanelCard = document.getElementById('adminPanelCard');
-        const noDevicesMsg = document.getElementById('noDevicesMsg');
-        const deviceWorkspace = document.getElementById('deviceWorkspace');
-
-        selector?.classList.toggle('hidden', currentViewMode !== 'device');
-
+    function renderFleetDashboard() {
         const imeis = getAllowedDeviceImeis();
-        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
-
-        if (imeis.length === 0) {
-            selector.innerHTML = '<option value="">Нет доступных устройств</option>';
-        } else {
-            if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) {
-                currentDeviceImei = imeis[0];
-            }
-            selector.innerHTML = imeis.map(imei => {
-                const info = devicesData[imei].info || {};
-                const name = info.name || imei;
-                const grp = grpShort[info.group || 'common'] || 'Общая';
-                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
-            }).join('');
-        }
-
-        if (currentViewMode === 'users' && currentUserRole === 'admin') {
-            adminPanelCard?.classList.remove('hidden');
-            allDevicesCard?.classList.add('hidden');
-            noDevicesMsg?.classList.add('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            return;
-        }
-
-        if (currentViewMode === 'all_list') {
-            allDevicesCard?.classList.remove('hidden');
-            adminPanelCard?.classList.add('hidden');
-            noDevicesMsg?.classList.add('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            renderAllDevicesList();
-            renderDeletedDevicesList();
-            return;
-        }
-
-        allDevicesCard?.classList.add('hidden');
-        adminPanelCard?.classList.add('hidden');
-
-        if (imeis.length === 0) {
-            noDevicesMsg?.classList.remove('hidden');
-            deviceWorkspace?.classList.add('hidden');
-            return;
-        }
-
-        noDevicesMsg?.classList.add('hidden');
-        deviceWorkspace?.classList.remove('hidden');
-
-        if (!map) initMap();
-        renderCurrentDevice();
-        if (map) {
-            setTimeout(() => map.invalidateSize(), 150);
-        }
-    }
-
-    function renderCurrentDevice() {
-        const dev = devicesData[currentDeviceImei];
-        if (!dev) return;
-
-        resetDeleteButtonEvade();
-
-        const info = dev.info || {};
-        const policies = dev.policies || {};
-        const loc = dev.location || {};
-
-        document.getElementById('devTitle').innerText = info.name || 'Без названия';
-        document.getElementById('devImei').innerText = currentDeviceImei;
-        document.getElementById('devModel').innerText = info.model || '-';
-        document.getElementById('devVersion').innerText = info.appVersion || '-';
-        document.getElementById('devBattery').innerText = `Батарея: ${info.battery ?? '--'}%`;
-
-        const lastSeen = info.lastSeen || 0;
-        const isOnline = lastSeen > 0 && (Date.now() - lastSeen) < 20 * 60 * 1000;
-        const statusEl = document.getElementById('devOnlineStatus');
-        if (statusEl) {
-            statusEl.innerText = isOnline ? '🟢 Онлайн' : '🔴 Офлайн';
-            statusEl.style.background = isOnline ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)';
-            statusEl.style.color = isOnline ? 'var(--success)' : 'var(--danger)';
-        }
-
-        document.getElementById('devLastSeen').innerText = lastSeen
-            ? (isOnline ? `Активен (сигнал в ${new Date(lastSeen).toLocaleTimeString()})` : `Был в сети: ${new Date(lastSeen).toLocaleString()}`)
-            : 'Сигналов ещё не было';
-
-        const grpSelect = document.getElementById('deviceGroupSelect');
-        if (grpSelect) grpSelect.value = info.group || 'common';
-
-        if (loc.lat && loc.lng && map && marker) {
-            const pos = [loc.lat, loc.lng];
-            marker.setLatLng(pos);
-            map.setView(pos, 15);
-            const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleString() : 'неизвестно';
-            document.getElementById('gpsCoordsText').innerText =
-                `Широта: ${loc.lat.toFixed(5)}, Долгота: ${loc.lng.toFixed(5)} (обновлено: ${locTime})`;
-            setTimeout(() => map.invalidateSize(), 200);
-        } else {
-            document.getElementById('gpsCoordsText').innerText = 'Координаты ещё не получены';
-        }
-
-        const lockMsgInput = document.getElementById('lockMessageInput');
-        if (lockMsgInput && document.activeElement !== lockMsgInput) {
-            lockMsgInput.value = policies.lockMessage || 'УСТРОЙСТВО ЗАБЛОКИРОВАНО. Обратитесь к администратору.';
-        }
-        const lockBtn = document.getElementById('toggleLockBtn');
-        if (lockBtn) {
-            if (policies.locked) {
-                lockBtn.innerText = 'РАЗБЛОКИРОВАТЬ ЭКРАН';
-                lockBtn.className = 'success';
-            } else {
-                lockBtn.innerText = 'Заблокировать экран';
-                lockBtn.className = 'danger';
-            }
-        }
-
-        if (window.installCountdownTimer) clearInterval(window.installCountdownTimer);
-
-        const updateInstallCountdown = () => {
-            const now = Date.now();
-            const allowedUntil = devicesData[currentDeviceImei]?.policies?.installAllowedUntil || 0;
-            const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
-            const cb = document.getElementById('cbBlockInstall');
-            const installText = document.getElementById('installStatusText');
-
-            if (cb) cb.checked = isInstallBlocked;
-            if (!installText) return;
-
-            if (allowedUntil === -1) {
-                installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
-                installText.style.color = 'var(--warning)';
-                clearInterval(window.installCountdownTimer);
-            } else if (allowedUntil > now) {
-                const totalSec = Math.ceil((allowedUntil - now) / 1000);
-                const mins = Math.floor(totalSec / 60);
-                const secs = String(totalSec % 60).padStart(2, '0');
-                installText.innerText = `Статус: РАЗРЕШЕНО (осталось ${mins}:${secs})`;
-                installText.style.color = 'var(--warning)';
-            } else {
-                installText.innerText = 'Статус: ЗАПРЕЩЕНО';
-                installText.style.color = 'var(--success)';
-                clearInterval(window.installCountdownTimer);
-                if (allowedUntil > 0 && currentUserRole === 'admin') {
-                    setPolicy('installAllowedUntil', 0);
-                }
-            }
-        };
-
-        updateInstallCountdown();
-        window.installCountdownTimer = setInterval(updateInstallCountdown, 1000);
-
-        document.getElementById('cbDisallowUninstall').checked = policies.disallowUninstallApps !== false;
-        document.getElementById('cbAccountsLocked').checked = policies.accountsLocked !== false;
-        document.getElementById('cbForceLocation').checked = policies.forceLocation !== false;
-        document.getElementById('cbAutoHideGames').checked = policies.autoHideGames !== false;
-        document.getElementById('cbDisallowSafeBoot').checked = policies.disallowSafeBoot !== false;
-        document.getElementById('cbDisallowFactoryReset').checked = policies.disallowFactoryReset === true;
-        document.getElementById('cbAdbEnabled').checked = policies.adbEnabled === true;
-
-        renderAppsList(dev.apps || {});
-        renderAlerts(dev.alerts || {});
-    }
-
-       // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (ТОЛЬКО ОДНА КНОПКА В КАРТОЧКЕ УСТРОЙСТВА, 5 СЕКУНД) ---
-    let deleteEvadeStartTime = 0;
-    let deleteEvadeTimer = null;
-    let lastJumpTimestamp = 0;
-
-    function resetDeleteButtonEvade() {
-        deleteEvadeStartTime = 0;
-        lastJumpTimestamp = 0;
-        if (deleteEvadeTimer) {
-            clearInterval(deleteEvadeTimer);
-            deleteEvadeTimer = null;
-        }
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (btn) {
-            btn.classList.remove('panicking');
-            btn.style.left = '';
-            btn.style.top = '';
-            btn.innerText = 'Удалить устройство';
-        }
-    }
-
-    function jumpDeleteButtonAway(mouseX, mouseY) {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
-
         const now = Date.now();
-        if (deleteEvadeStartTime === 0) {
-            deleteEvadeStartTime = now;
-            const rect = btn.getBoundingClientRect();
-            btn.classList.add('panicking');
-            btn.style.left = `${rect.left}px`;
-            btn.style.top = `${rect.top}px`;
 
-            deleteEvadeTimer = setInterval(() => {
-                if ((Date.now() - deleteEvadeStartTime) >= 5000) {
-                    clearInterval(deleteEvadeTimer);
-                    deleteEvadeTimer = null;
-                    btn.classList.remove('panicking');
-                    btn.style.left = '';
-                    btn.style.top = '';
+        let optCount = 0, retailCount = 0, commonCount = 0;
+        let onlineCount = 0, offlineCount = 0;
+        let lockedCount = 0, lowBatCount = 0, attentionCount = 0;
+
+        imeis.forEach(imei => {
+            const d = devicesData[imei] || {};
+            const info = d.info || {};
+            const grp = info.group || 'common';
+            if (grp === 'opt') optCount++;
+            else if (grp === 'retail') retailCount++;
+            else commonCount++;
+
+            const isOnline = (info.lastSeen || 0) > 0 && (now - info.lastSeen) < 20 * 60 * 1000;
+            if (isOnline) onlineCount++;
+            else offlineCount++;
+
+            const isLocked = d.policies?.locked === true;
+            const isLowBat = typeof info.battery === 'number' && info.battery < 20;
+            if (isLocked) lockedCount++;
+            if (isLowBat) lowBatCount++;
+            if (isLocked || isLowBat) attentionCount++;
+        });
+
+        document.getElementById('kpiTotal').innerText = imeis.length;
+        document.getElementById('kpiGroupsBreakdown').innerText = `ОПТ: ${optCount} | Розница: ${retailCount} | Общие: ${commonCount}`;
+        document.getElementById('kpiOnline').innerText = onlineCount;
+        document.getElementById('kpiOffline').innerText = offlineCount;
+        document.getElementById('kpiAttention').innerText = attentionCount;
+        document.getElementById('kpiAttentionSub').innerText = `Заблокировано: ${lockedCount} | Заряд <20%: ${lowBatCount}`;
+
+        if (!fleetMap) initFleetMap();
+        if (fleetMap && fleetMarkersLayer) {
+            fleetMarkersLayer.clearLayers();
+            const bounds = [];
+            const grpColors = { opt: '#3b82f6', retail: '#22c55e', common: '#94a3b8' };
+            const grpNames = { opt: 'ОПТ', retail: 'Розница', common: 'Общая' };
+
+            imeis.forEach(imei => {
+                const d = devicesData[imei] || {};
+                const info = d.info || {};
+                const loc = d.location || {};
+                if (loc.lat && loc.lng) {
+                    const pos = [loc.lat, loc.lng];
+                    bounds.push(pos);
+                    const grp = info.group || 'common';
+                    const color = grpColors[grp] || '#94a3b8';
+                    const name = info.name || imei;
+                    const isOnline = (info.lastSeen || 0) > 0 && (now - info.lastSeen) < 20 * 60 * 1000;
+                    const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleTimeString() : '-';
+
+                    const m = L.circleMarker(pos, {
+                        radius: 8,
+                        fillColor: color,
+                        color: '#ffffff',
+                        weight: 2,
+                        opacity: 1,
+                        fillOpacity: 0.9
+                    });
+
+                    m.bindTooltip(name, { permanent: true, direction: 'top', offset: [0, -8], className: 'fleet-tooltip' });
+                    m.bindPopup(`
+                        <div style="color:#0f172a; min-width:160px;">
+                            <b>${name}</b> (${grpNames[grp] || 'Общая'})<br>
+                            Статус: ${isOnline ? '🟢 Онлайн' : '🔴 Офлайн'}<br>
+                            Батарея: ${info.battery ?? '--'}% | GPS: ${locTime}<br>
+                            <button style="margin-top:6px; padding:4px 10px; font-size:12px; background:#3b82f6; color:#fff; border:none; border-radius:4px; cursor:pointer;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
+                        </div>
+                    `);
+                    m.addTo(fleetMarkersLayer);
+                }
+            });
+
+            document.getElementById('fleetMapCount').innerText = `На карте: ${bounds.length}`;
+            setTimeout(() => {
+                fleetMap.invalidateSize();
+                if (bounds.length === 1) {
+                    fleetMap.setView(bounds[0], 14);
+                } else if (bounds.length > 1) {
+                    fleetMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 15 });
                 }
             }, 150);
         }
 
-        if ((now - deleteEvadeStartTime) >= 5000) return;
-        if (now - lastJumpTimestamp < 90) return;
-        lastJumpTimestamp = now;
-
-        const btnW = btn.offsetWidth || 140;
-        const btnH = btn.offsetHeight || 30;
-        const pad = 24;
-        const maxX = Math.max(pad + 10, window.innerWidth - btnW - pad);
-        const maxY = Math.max(pad + 10, window.innerHeight - btnH - pad);
-
-        let nextX = pad + Math.random() * (maxX - pad);
-        let nextY = pad + Math.random() * (maxY - pad);
-        for (let i = 0; i < 12; i++) {
-            const candX = pad + Math.random() * (maxX - pad);
-            const candY = pad + Math.random() * (maxY - pad);
-            const dist = Math.hypot(candX + btnW / 2 - mouseX, candY + btnH / 2 - mouseY);
-            if (dist > 220) {
-                nextX = candX;
-                nextY = candY;
-                break;
-            }
-        }
-
-        btn.style.left = `${Math.round(nextX)}px`;
-        btn.style.top = `${Math.round(nextY)}px`;
+        renderAllDevicesList();
+        renderGlobalAlerts();
     }
+            const shieldBadge = installOpen
+                ? `<span class="badge warn" title="Установка ПО временно разрешена">⚠️ Установка открыта</span>`
+                : `<span class="badge ok" title="Установка ПО заблокирована">🛡️ Защита активна</span>`;
 
-    const delBtn = document.getElementById('deleteDeviceBtn');
-    if (delBtn) {
-        delBtn.addEventListener('mouseenter', (e) => {
-            jumpDeleteButtonAway(e.clientX, e.clientY);
-        });
-    }
+            const lockBadge = isLocked ? `<span class="badge err">🔒 Заблокирован</span>` : '';
 
-    document.addEventListener('mousemove', (e) => {
-        const btn = document.getElementById('deleteDeviceBtn');
-        if (!btn || btn.classList.contains('hidden') || currentUserRole !== 'admin' || currentViewMode !== 'device') return;
-        if (deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) return;
-
-        const rect = btn.getBoundingClientRect();
-        const centerX = rect.left + rect.width / 2;
-        const centerY = rect.top + rect.height / 2;
-        const distance = Math.hypot(e.clientX - centerX, e.clientY - centerY);
-
-        if (distance < 120) {
-            jumpDeleteButtonAway(e.clientX, e.clientY);
-        }
-    });
-
-    // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ (СТАТИЧНЫЕ КНОПКИ БЕЗ УБЕГАНИЯ) ---
-    function renderAllDevicesList() {
-        resetDeleteButtonEvade();
-        const imeis = getAllowedDeviceImeis();
-        document.getElementById('allowedDevicesCount').innerText = imeis.length;
-        const container = document.getElementById('allDevicesTableContainer');
-        if (imeis.length === 0) {
-            container.innerHTML = '<p style="color:var(--muted);">Нет доступных устройств.</p>';
-            return;
-        }
-        const grpNames = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
-        container.innerHTML = imeis.map(imei => {
-            const d = devicesData[imei] || {};
-            const info = d.info || {};
-            const grp = grpNames[info.group || 'common'] || 'Общая';
-            const isLocked = d.policies?.locked === true;
-            const isOnline = (info.lastSeen || 0) > 0 && (Date.now() - info.lastSeen) < 20 * 60 * 1000;
-            const netText = isOnline ? '🟢 Онлайн' : `🔴 Офлайн (${info.lastSeen ? new Date(info.lastSeen).toLocaleString() : 'нет данных'})`;
             return `
-                <div class="row" style="border-bottom:1px solid var(--border); padding:10px 0; margin:0;">
-                    <div>
-                        <b>${info.name || 'Без названия'}</b> <span class="badge ok">${grp}</span>
-                        <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'} | Батарея: ${info.battery ?? '--'}% | ${isLocked ? 'Заблокирован' : 'Активен'}</div>
+                <div class="row" style="border-bottom:1px solid var(--border); padding:12px 0; margin:0;">
+                    <div style="flex: 1; min-width: 240px;">
+                        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:4px;">
+                            <b>${info.name || 'Без названия'}</b>
+                            <span class="${grpBadgeClass[grp] || 'badge'}">${grpLabel}</span>
+                            ${batBadge}
+                            ${shieldBadge}
+                            ${lockBadge}
+                        </div>
+                        <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'}</div>
                     </div>
-                    <div style="display:flex; gap:8px; align-items:center;">
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                        ${currentUserRole === 'admin' ? `
+                            <button class="${isLocked ? 'success' : 'warning'}" style="padding:6px 10px; font-size:12px;" onclick="quickToggleLock('${imei}', ${!isLocked})">
+                                ${isLocked ? 'Разблокировать' : 'Заблокировать'}
+                            </button>
+                        ` : ''}
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
                         ${currentUserRole === 'admin' ? `<button class="danger-subtle" onclick="deleteDeviceByImei('${imei}', true)">Удалить</button>` : ''}
                     </div>
@@ -981,39 +853,10 @@
         }).join('');
     }
 
-
-    // --- СВОДНЫЙ СПИСОК ВСЕХ УСТРОЙСТВ ---
-    function renderAllDevicesList() {
-        resetDeleteButtonEvade();
-        const imeis = getAllowedDeviceImeis();
-        document.getElementById('allowedDevicesCount').innerText = imeis.length;
-        const container = document.getElementById('allDevicesTableContainer');
-        if (imeis.length === 0) {
-            container.innerHTML = '<p style="color:var(--muted);">Нет доступных устройств.</p>';
-            return;
-        }
-        const grpNames = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
-        container.innerHTML = imeis.map(imei => {
-            const d = devicesData[imei] || {};
-            const info = d.info || {};
-            const grp = grpNames[info.group || 'common'] || 'Общая';
-            const isLocked = d.policies?.locked === true;
-            const isOnline = (info.lastSeen || 0) > 0 && (Date.now() - info.lastSeen) < 20 * 60 * 1000;
-            const netText = isOnline ? '🟢 Онлайн' : `🔴 Офлайн (${info.lastSeen ? new Date(info.lastSeen).toLocaleString() : 'нет данных'})`;
-            return `
-                <div class="row" style="border-bottom:1px solid var(--border); padding:10px 0; margin:0;">
-                    <div>
-                        <b>${info.name || 'Без названия'}</b> <span class="badge ok">${grp}</span>
-                        <div style="font-size:12px; color:var(--muted);">${netText} | IMEI: ${imei} | ${info.model || '-'} | Батарея: ${info.battery ?? '--'}% | ${isLocked ? 'Заблокирован' : 'Активен'}</div>
-                    </div>
-                    <div style="display:flex; gap:8px; align-items:center;">
-                        <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
-                        ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
+    window.quickToggleLock = (imei, newState) => {
+        if (currentUserRole !== 'admin') return;
+        db.ref(`devices/${imei}/policies/locked`).set(newState);
+    };
 
     // --- КОРЗИНА (10 ДНЕЙ) И ВОССТАНОВЛЕНИЕ ---
     function renderDeletedDevicesList() {
@@ -1065,19 +908,12 @@
         refreshDevicesView();
     };
 
-       window.deleteDeviceByImei = async (imei, fromList = false) => {
+    window.deleteDeviceByImei = async (imei, fromList = false) => {
         if (currentUserRole !== 'admin') return;
         const devSnapshot = devicesData[imei];
         if (!devSnapshot) return;
 
         if (!fromList && imei === currentDeviceImei && (deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000)) {
-            return;
-        }
-
-
-        const targetBtn = btnEl || document.getElementById('deleteDeviceBtn');
-        const st = targetBtn ? evadeStates.get(targetBtn) : null;
-        if (!st || (Date.now() - st.startTime) < 5000) {
             return;
         }
 
@@ -1173,8 +1009,8 @@
         }
     };
 
-    document.getElementById('deleteDeviceBtn').onclick = function() {
-        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, this);
+    document.getElementById('deleteDeviceBtn').onclick = () => {
+        if (currentDeviceImei) window.deleteDeviceByImei(currentDeviceImei, false);
     };
 
     document.getElementById('requestGpsBtn').onclick = () => {

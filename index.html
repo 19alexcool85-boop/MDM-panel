@@ -837,13 +837,222 @@
             </div>
         `).join('');
     }
-    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ВЫБРАННАЯ, 5 СЕК, С ПЕРЕЗАРЯДКОЙ) ---
-    let activeEvadeBtn = null;
-    let deleteEvadeStartTime = 0;
-    let deleteEvadeTimer = null;
-    let lastJumpTimestamp = 0;
+        document.getElementById('fleetSearchInput')?.addEventListener('input', () => renderAllDevicesList());
 
-    function resetDeleteButtonEvade() {
+    document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(btn => {
+        btn.onclick = () => {
+            document.querySelectorAll('#fleetFilterChips .chip-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            fleetStatusFilter = btn.dataset.filter || 'all';
+            renderAllDevicesList();
+        };
+    });
+
+    function initDashboard() {
+        initMap();
+        const selector = document.getElementById('deviceSelector');
+
+        db.ref('devices').on('value', snap => {
+            devicesData = snap.val() || {};
+            Object.entries(devicesData).forEach(([imei, d]) => {
+                if (!d.info || !d.info.group) {
+                    db.ref(`devices/${imei}/info/group`).set('common');
+                }
+            });
+            refreshDevicesView();
+        });
+
+        db.ref('deleted_devices').on('value', snap => {
+            const rawDeleted = snap.val() || {};
+            const now = Date.now();
+            deletedDevicesData = {};
+
+            Object.entries(rawDeleted).forEach(([imei, item]) => {
+                const deletedAt = item.deletedAt || 0;
+                if (deletedAt > 0 && (now - deletedAt) > TEN_DAYS_MS) {
+                    if (currentUserRole === 'admin') db.ref(`deleted_devices/${imei}`).remove();
+                } else {
+                    deletedDevicesData[imei] = item;
+                }
+            });
+
+            if (currentViewMode === 'all_list') renderDeletedDevicesList();
+        });
+
+        selector.onchange = (e) => {
+            currentDeviceImei = e.target.value;
+            currentViewMode = 'device';
+            refreshDevicesView();
+        };
+    }
+
+    function refreshDevicesView() {
+        updateButtonsHighlight();
+
+        const selector = document.getElementById('deviceSelector');
+        const allDevicesCard = document.getElementById('allDevicesCard');
+        const adminPanelCard = document.getElementById('adminPanelCard');
+        const noDevicesMsg = document.getElementById('noDevicesMsg');
+        const deviceWorkspace = document.getElementById('deviceWorkspace');
+
+        selector?.classList.toggle('hidden', currentViewMode !== 'device');
+
+        const imeis = getAllowedDeviceImeis();
+        const grpShort = { common: 'Общая', opt: 'ОПТ', retail: 'Розница' };
+
+        if (imeis.length === 0) {
+            selector.innerHTML = '<option value="">Нет доступных устройств</option>';
+        } else {
+            if (!currentDeviceImei || !imeis.includes(currentDeviceImei)) currentDeviceImei = imeis[0];
+            selector.innerHTML = imeis.map(imei => {
+                const info = devicesData[imei].info || {};
+                const name = info.name || imei;
+                const grp = grpShort[info.group || 'common'] || 'Общая';
+                return `<option value="${imei}" ${imei === currentDeviceImei ? 'selected' : ''}>[${grp}] ${name}</option>`;
+            }).join('');
+        }
+
+        if (currentViewMode === 'users' && currentUserRole === 'admin') {
+            adminPanelCard?.classList.remove('hidden');
+            allDevicesCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            return;
+        }
+
+        if (currentViewMode === 'all_list') {
+            allDevicesCard?.classList.remove('hidden');
+            adminPanelCard?.classList.add('hidden');
+            noDevicesMsg?.classList.add('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            renderFleetDashboard();
+            renderDeletedDevicesList();
+            return;
+        }
+
+        allDevicesCard?.classList.add('hidden');
+        adminPanelCard?.classList.add('hidden');
+
+        if (imeis.length === 0) {
+            noDevicesMsg?.classList.remove('hidden');
+            deviceWorkspace?.classList.add('hidden');
+            return;
+        }
+
+        noDevicesMsg?.classList.add('hidden');
+        deviceWorkspace?.classList.remove('hidden');
+
+        if (!map) initMap();
+        renderCurrentDevice();
+        if (map) setTimeout(() => map.invalidateSize(), 150);
+    }
+
+    function renderCurrentDevice() {
+        const dev = devicesData[currentDeviceImei];
+        if (!dev) return;
+
+        resetDeleteButtonEvade();
+
+        const info = dev.info || {};
+        const policies = dev.policies || {};
+        const loc = dev.location || {};
+
+        document.getElementById('devTitle').innerText = info.name || 'Без названия';
+        document.getElementById('devImei').innerText = currentDeviceImei;
+        document.getElementById('devModel').innerText = info.model || '-';
+        document.getElementById('devVersion').innerText = info.appVersion || '-';
+        document.getElementById('devBattery').innerText = `Батарея: ${info.battery ?? '--'}%`;
+
+        const lastSeen = info.lastSeen || 0;
+        const isOnline = lastSeen > 0 && (Date.now() - lastSeen) < 20 * 60 * 1000;
+        const statusEl = document.getElementById('devOnlineStatus');
+        if (statusEl) {
+            statusEl.innerText = isOnline ? '🟢 Онлайн' : '🔴 Офлайн';
+            statusEl.style.background = isOnline ? 'rgba(34, 197, 94, 0.2)' : 'rgba(239, 68, 68, 0.2)';
+            statusEl.style.color = isOnline ? 'var(--success)' : 'var(--danger)';
+        }
+
+        document.getElementById('devLastSeen').innerText = lastSeen
+            ? (isOnline ? `Активен (сигнал в ${new Date(lastSeen).toLocaleTimeString()})` : `Был в сети: ${new Date(lastSeen).toLocaleString()}`)
+            : 'Сигналов ещё не было';
+
+        const grpSelect = document.getElementById('deviceGroupSelect');
+        if (grpSelect) grpSelect.value = info.group || 'common';
+
+        if (loc.lat && loc.lng && map && marker) {
+            const pos = [loc.lat, loc.lng];
+            marker.setLatLng(pos);
+            map.setView(pos, 15);
+            const locTime = loc.timestamp ? new Date(loc.timestamp).toLocaleString() : 'неизвестно';
+            document.getElementById('gpsCoordsText').innerText =
+                `Широта: ${loc.lat.toFixed(5)}, Долгота: ${loc.lng.toFixed(5)} (обновлено: ${locTime})`;
+            setTimeout(() => map.invalidateSize(), 200);
+        } else {
+            document.getElementById('gpsCoordsText').innerText = 'Координаты ещё не получены';
+        }
+
+        const lockMsgInput = document.getElementById('lockMessageInput');
+        if (lockMsgInput && document.activeElement !== lockMsgInput) {
+            lockMsgInput.value = policies.lockMessage || 'УСТРОЙСТВО ЗАБЛОКИРОВАНО. Обратитесь к администратору.';
+        }
+        const lockBtn = document.getElementById('toggleLockBtn');
+        if (lockBtn) {
+            if (policies.locked) {
+                lockBtn.innerText = 'РАЗБЛОКИРОВАТЬ ЭКРАН';
+                lockBtn.className = 'success';
+            } else {
+                lockBtn.innerText = 'Заблокировать экран';
+                lockBtn.className = 'danger';
+            }
+        }
+
+        if (window.installCountdownTimer) clearInterval(window.installCountdownTimer);
+
+        const updateInstallCountdown = () => {
+            const now = Date.now();
+            const allowedUntil = devicesData[currentDeviceImei]?.policies?.installAllowedUntil || 0;
+            const isInstallBlocked = !(allowedUntil === -1 || allowedUntil > now);
+            const cb = document.getElementById('cbBlockInstall');
+            const installText = document.getElementById('installStatusText');
+
+            if (cb) cb.checked = isInstallBlocked;
+            if (!installText) return;
+
+            if (allowedUntil === -1) {
+                installText.innerText = 'Статус: РАЗРЕШЕНО постоянно';
+                installText.style.color = 'var(--warning)';
+                clearInterval(window.installCountdownTimer);
+            } else if (allowedUntil > now) {
+                const totalSec = Math.ceil((allowedUntil - now) / 1000);
+                const mins = Math.floor(totalSec / 60);
+                const secs = String(totalSec % 60).padStart(2, '0');
+                installText.innerText = `Статус: РАЗРЕШЕНО (осталось ${mins}:${secs})`;
+                installText.style.color = 'var(--warning)';
+            } else {
+                installText.innerText = 'Статус: ЗАПРЕЩЕНО';
+                installText.style.color = 'var(--success)';
+                clearInterval(window.installCountdownTimer);
+                if (allowedUntil > 0 && currentUserRole === 'admin') setPolicy('installAllowedUntil', 0);
+            }
+        };
+
+        updateInstallCountdown();
+        window.installCountdownTimer = setInterval(updateInstallCountdown, 1000);
+
+        document.getElementById('cbDisallowUninstall').checked = policies.disallowUninstallApps !== false;
+        document.getElementById('cbAccountsLocked').checked = policies.accountsLocked !== false;
+        document.getElementById('cbForceLocation').checked = policies.forceLocation !== false;
+        document.getElementById('cbAutoHideGames').checked = policies.autoHideGames !== false;
+        document.getElementById('cbDisallowSafeBoot').checked = policies.disallowSafeBoot !== false;
+        document.getElementById('cbDisallowFactoryReset').checked = policies.disallowFactoryReset === true;
+        document.getElementById('cbAdbEnabled').checked = policies.adbEnabled === true;
+
+        renderAppsList(dev.apps || {});
+        renderAlerts(dev.alerts || {});
+    }
+
+    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ВЫБРАННАЯ, 5 СЕК, С ПЕРЕЗАРЯДКОЙ) ---
+        function resetDeleteButtonEvade() {
         if (deleteEvadeTimer) {
             clearInterval(deleteEvadeTimer);
             deleteEvadeTimer = null;

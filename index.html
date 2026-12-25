@@ -1051,53 +1051,115 @@
         renderAlerts(dev.alerts || {});
     }
 
-    // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ВЫБРАННАЯ, 5 СЕК, С ПЕРЕЗАРЯДКОЙ) ---
-        function resetDeleteButtonEvade() {
-        if (d) {
-            clearInterval(d);
-            d = null;
+      // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ВСЕГДА, ПОКА НЕ ЗАЖАТ CTRL) ---
+    let isCtrlPressed = false;
+    let evadePlaceholder = null;
+
+    function resetDeleteButtonEvade(animateReturn = false) {
+        if (deleteEvadeTimer) {
+            clearTimeout(deleteEvadeTimer);
+            deleteEvadeTimer = null;
         }
         if (activeEvadeBtn) {
-            activeEvadeBtn.classList.remove('panicking');
-            activeEvadeBtn.style.left = '';
-            activeEvadeBtn.style.top = '';
+            const btn = activeEvadeBtn;
+            const placeholder = evadePlaceholder;
+            activeEvadeBtn = null;
+            evadePlaceholder = null;
+            deleteEvadeStartTime = 0;
+            lastJumpTimestamp = 0;
+
+            if (animateReturn && placeholder && placeholder.isConnected) {
+                const targetRect = placeholder.getBoundingClientRect();
+                btn.style.transition = 'left 0.28s cubic-bezier(0.22, 1, 0.36, 1), top 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
+                btn.style.left = `${Math.round(targetRect.left)}px`;
+                btn.style.top = `${Math.round(targetRect.top)}px`;
+
+                setTimeout(() => {
+                    btn.classList.remove('panicking');
+                    btn.style.transition = '';
+                    btn.style.left = '';
+                    btn.style.top = '';
+                    btn.style.width = '';
+                    btn.style.height = '';
+                    if (placeholder.parentNode) placeholder.remove();
+                }, 290);
+            } else {
+                btn.classList.remove('panicking');
+                btn.style.transition = '';
+                btn.style.left = '';
+                btn.style.top = '';
+                btn.style.width = '';
+                btn.style.height = '';
+                if (placeholder && placeholder.parentNode) placeholder.remove();
+            }
+        } else {
+            if (evadePlaceholder && evadePlaceholder.parentNode) {
+                evadePlaceholder.remove();
+            }
+            evadePlaceholder = null;
+            deleteEvadeStartTime = 0;
+            lastJumpTimestamp = 0;
         }
-        activeEvadeBtn = null;
-        deleteEvadeStartTime = 0;
-        lastJumpTimestamp = 0;
     }
 
-        function jumpDeleteButtonAway(btn, mouseX, mouseY) {
+    document.addEventListener('keydown', (e) => {
+        if (e.key === 'Control' || e.ctrlKey) {
+            if (!isCtrlPressed) {
+                isCtrlPressed = true;
+                if (activeEvadeBtn) {
+                    resetDeleteButtonEvade(true);
+                }
+            }
+        }
+    });
+
+    document.addEventListener('keyup', (e) => {
+        if (e.key === 'Control' || !e.ctrlKey) {
+            isCtrlPressed = false;
+        }
+    });
+
+    window.addEventListener('blur', () => {
+        isCtrlPressed = false;
+    });
+
+    function jumpDeleteButtonAway(btn, mouseX, mouseY, ctrlKey = false) {
         if (!btn || currentUserRole !== 'admin') return;
 
-        const now = Date.now();
-        // Если кнопка на 10-секундной передышке — игнорируем наведение
-        if (btn.dataset.cooldownUntil && now < Number(btn.dataset.cooldownUntil)) {
+        if (isCtrlPressed || ctrlKey) {
+            if (activeEvadeBtn) resetDeleteButtonEvade(true);
             return;
         }
 
-        if (activeEvadeBtn && activeEvadeBtn !== btn) resetDeleteButtonEvade();
+        if (activeEvadeBtn && activeEvadeBtn !== btn) {
+            resetDeleteButtonEvade(false);
+        }
 
+        const now = Date.now();
         if (deleteEvadeStartTime === 0) {
             activeEvadeBtn = btn;
             deleteEvadeStartTime = now;
             const rect = btn.getBoundingClientRect();
+
+            // Создаём невидимый "якорь" на прежнем месте кнопки, чтобы знать куда лететь обратно при нажатии Ctrl
+            evadePlaceholder = document.createElement('span');
+            evadePlaceholder.style.display = 'inline-block';
+            evadePlaceholder.style.width = `${rect.width}px`;
+            evadePlaceholder.style.height = `${rect.height}px`;
+            evadePlaceholder.style.visibility = 'hidden';
+            evadePlaceholder.style.pointerEvents = 'none';
+            if (btn.parentNode) {
+                btn.parentNode.insertBefore(evadePlaceholder, btn);
+            }
+
+            btn.style.width = `${rect.width}px`;
+            btn.style.height = `${rect.height}px`;
             btn.classList.add('panicking');
             btn.style.left = `${rect.left}px`;
             btn.style.top = `${rect.top}px`;
-
-            d = setInterval(() => {
-                if ((Date.now() - deleteEvadeStartTime) >= 5000) {
-                    clearInterval(d);
-                    d = null;
-                    // Ставим иммунитет от побега на 10 секунд (10000 мс)
-                    btn.dataset.cooldownUntil = Date.now() + 10000;
-                    resetDeleteButtonEvade();
-                }
-            }, 150);
         }
 
-        if ((now - deleteEvadeStartTime) >= 5000 || (now - lastJumpTimestamp) < 90) return;
+        if ((now - lastJumpTimestamp) < 90) return;
         lastJumpTimestamp = now;
 
         const btnW = btn.offsetWidth || 120;
@@ -1121,22 +1183,24 @@
         btn.style.top = `${Math.round(nextY)}px`;
     }
 
-
     document.addEventListener('mousemove', (e) => {
         if (currentUserRole !== 'admin') return;
 
-        if (activeEvadeBtn && deleteEvadeStartTime > 0 && (Date.now() - deleteEvadeStartTime) >= 5000) {
-            const r = activeEvadeBtn.getBoundingClientRect();
-            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) > 160) {
-                resetDeleteButtonEvade();
-            }
+        if (e.ctrlKey && !isCtrlPressed) {
+            isCtrlPressed = true;
+        } else if (!e.ctrlKey && isCtrlPressed) {
+            isCtrlPressed = false;
+        }
+
+        if (isCtrlPressed) {
+            if (activeEvadeBtn) resetDeleteButtonEvade(true);
             return;
         }
 
         if (activeEvadeBtn && deleteEvadeStartTime > 0) {
             const r = activeEvadeBtn.getBoundingClientRect();
-            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < 120) {
-                jumpDeleteButtonAway(activeEvadeBtn, e.clientX, e.clientY);
+            if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < 140) {
+                jumpDeleteButtonAway(activeEvadeBtn, e.clientX, e.clientY, e.ctrlKey);
             }
             return;
         }
@@ -1148,14 +1212,14 @@
             if (btn.classList.contains('hidden') || btn.offsetParent === null) continue;
             const r = btn.getBoundingClientRect();
             if (Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) < 100) {
-                jumpDeleteButtonAway(btn, e.clientX, e.clientY);
+                jumpDeleteButtonAway(btn, e.clientX, e.clientY, e.ctrlKey);
                 break;
             }
         }
     });
 
     function renderAllDevicesList() {
-        resetDeleteButtonEvade();
+        resetDeleteButtonEvade(false);
         const q = (document.getElementById('fleetSearchInput')?.value || '').trim().toLowerCase();
         const now = Date.now();
 
@@ -1212,7 +1276,7 @@
                     <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                         ${currentUserRole === 'admin' ? `<button class="${isLocked ? 'success' : 'warning'}" style="padding:6px 10px; font-size:12px;" onclick="quickToggleLock('${imei}', ${!isLocked})">${isLocked ? 'Разблокировать' : 'Заблокировать'}</button>` : ''}
                         <button class="primary" style="padding:6px 12px; font-size:12px;" onclick="selectDeviceFromList('${imei}')">Открыть</button>
-                        ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
+                        ${currentUserRole === 'admin' ? `<button class="danger-subtle list-delete-btn" onmouseenter="jumpDeleteButtonAway(this, event.clientX, event.clientY, event.ctrlKey)" onclick="deleteDeviceByImei('${imei}', this)">Удалить</button>` : ''}
                     </div>
                 </div>
             `;
@@ -1268,11 +1332,12 @@
         const devSnapshot = devicesData[imei];
         if (!devSnapshot) return;
 
-        const targetBtn = btnEl || document.getElementById('deleteDeviceBtn');
-        if (activeEvadeBtn !== targetBtn || deleteEvadeStartTime === 0 || (Date.now() - deleteEvadeStartTime) < 5000) return;
+        // Разрешаем удаление только если зажат Ctrl или кнопка не в состоянии побега
+        if (!isCtrlPressed && activeEvadeBtn) return;
 
         const name = devSnapshot.info?.name || 'Без названия';
         const userInput = prompt(`Подтверждение удаления "${name}" (IMEI: ${imei}).\nУстройство попадёт в Корзину на 10 дней.\n\nВведите последние 4 символа IMEI/ID:`);
+        isCtrlPressed = false; // Сбрасываем флаг после закрытия окна prompt
         if (userInput === null) return;
         if (userInput.trim().toLowerCase() !== String(imei).slice(-4).toLowerCase()) {
             alert('Неверные символы! Удаление отменено.');
@@ -1280,7 +1345,7 @@
         }
 
         try {
-            resetDeleteButtonEvade();
+            resetDeleteButtonEvade(false);
             await db.ref(`deleted_devices/${imei}`).set({ deletedAt: Date.now(), deletedBy: auth.currentUser?.email || 'admin', data: devSnapshot });
             await db.ref(`devices/${imei}`).remove();
             if (currentDeviceImei === imei) {
@@ -1434,3 +1499,4 @@
 </script>
 </body>
 </html>
+

@@ -1053,9 +1053,9 @@
 
     // --- ЛОГИКА ПАНИКУЮЩЕЙ КНОПКИ УДАЛЕНИЯ (УБЕГАЕТ ТОЛЬКО ВЫБРАННАЯ, 5 СЕК, С ПЕРЕЗАРЯДКОЙ) ---
         function resetDeleteButtonEvade() {
-        if (deleteEvadeTimer) {
-            clearInterval(deleteEvadeTimer);
-            deleteEvadeTimer = null;
+        if (d) {
+            clearInterval(d);
+            d = null;
         }
         if (activeEvadeBtn) {
             activeEvadeBtn.classList.remove('panicking');
@@ -1067,11 +1067,17 @@
         lastJumpTimestamp = 0;
     }
 
-    function jumpDeleteButtonAway(btn, mouseX, mouseY) {
+        function jumpDeleteButtonAway(btn, mouseX, mouseY) {
         if (!btn || currentUserRole !== 'admin') return;
-        if (activeEvadeBtn && activeEvadeBtn !== btn) resetDeleteButtonEvade();
 
         const now = Date.now();
+        // Если кнопка на 10-секундной передышке — игнорируем наведение
+        if (btn.dataset.cooldownUntil && now < Number(btn.dataset.cooldownUntil)) {
+            return;
+        }
+
+        if (activeEvadeBtn && activeEvadeBtn !== btn) resetDeleteButtonEvade();
+
         if (deleteEvadeStartTime === 0) {
             activeEvadeBtn = btn;
             deleteEvadeStartTime = now;
@@ -1080,13 +1086,13 @@
             btn.style.left = `${rect.left}px`;
             btn.style.top = `${rect.top}px`;
 
-            deleteEvadeTimer = setInterval(() => {
+            d = setInterval(() => {
                 if ((Date.now() - deleteEvadeStartTime) >= 5000) {
-                    clearInterval(deleteEvadeTimer);
-                    deleteEvadeTimer = null;
-                    btn.classList.remove('panicking');
-                    btn.style.left = '';
-                    btn.style.top = '';
+                    clearInterval(d);
+                    d = null;
+                    // Ставим иммунитет от побега на 10 секунд (10000 мс)
+                    btn.dataset.cooldownUntil = Date.now() + 10000;
+                    resetDeleteButtonEvade();
                 }
             }, 150);
         }
@@ -1114,6 +1120,7 @@
         btn.style.left = `${Math.round(nextX)}px`;
         btn.style.top = `${Math.round(nextY)}px`;
     }
+
 
     document.addEventListener('mousemove', (e) => {
         if (currentUserRole !== 'admin') return;
